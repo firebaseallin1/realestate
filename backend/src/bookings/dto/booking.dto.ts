@@ -3,6 +3,7 @@ import {
   ArrayMaxSize,
   ArrayMinSize,
   IsArray,
+  IsBoolean,
   IsIn,
   IsInt,
   IsMongoId,
@@ -14,9 +15,11 @@ import {
   MaxLength,
   Max,
   Min,
+  ValidateIf,
   ValidateNested,
 } from 'class-validator';
 import { IsDay, trim } from '../../common/validators.js';
+import { WORK_TYPES } from '../../common/work.js';
 import { PLOT_FACINGS } from '../../sites/site.schema.js';
 import {
   BOOKING_TYPES,
@@ -51,6 +54,28 @@ class CustomerDto {
   @IsString()
   @MaxLength(500)
   address?: string;
+
+  @IsOptional()
+  @ValidateIf((dto: CustomerDto) => dto.workType !== null)
+  @IsIn(WORK_TYPES)
+  workType?: string | null;
+
+  @IsOptional()
+  @Transform(trim)
+  @IsString()
+  @MaxLength(150)
+  workplace?: string;
+
+  @IsOptional()
+  @ValidateIf((dto: CustomerDto) => dto.monthlyIncomePaise !== null)
+  @IsInt()
+  @Min(0)
+  monthlyIncomePaise?: number | null;
+
+  @IsOptional()
+  @ValidateIf((dto: CustomerDto) => dto.needsLoan !== null)
+  @IsBoolean()
+  needsLoan?: boolean | null;
 }
 
 class LoanDto {

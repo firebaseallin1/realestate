@@ -7,6 +7,7 @@ import 'package:real_estate/core/controllers/user_controller.dart';
 import 'package:real_estate/core/utils/money_text.dart';
 import 'package:real_estate/models/booking.dart';
 import 'package:real_estate/models/site.dart';
+import 'package:real_estate/models/work.dart';
 import 'package:real_estate/screens/booking/booking_detail_screen.dart';
 import 'package:real_estate/screens/dashboard/dashboard_screen.dart';
 
@@ -163,6 +164,13 @@ void main() {
       await _type(tester, 'booking-plot-number', '5');
       await _type(tester, 'customer-name', 'Anitha Rao');
       await _type(tester, 'customer-mobile', '98765 43210');
+      // Work and income.
+      await _tap(tester, find.byKey(const ValueKey('customer-work-type')));
+      await tester.tap(find.text('Government Job').last);
+      await tester.pumpAndSettle();
+      await _type(tester, 'customer-workplace', 'APSRTC');
+      await _type(tester, 'customer-income', '85,000');
+      await _tap(tester, find.byKey(const ValueKey('customer-loan-true')));
       await _tap(tester, find.byKey(const ValueKey('type-withConstruction')));
       await _type(tester, 'plot-value', '15,00,000');
       await _tap(tester, find.byKey(const ValueKey('plot-mode-loan')));
@@ -192,6 +200,8 @@ void main() {
 
       final booking = setup.bookings.bookings.first;
       expect(booking.customer.name, 'Anitha Rao');
+      final c = booking.customer;
+      expect((c.workType, c.workplace, c.monthlyIncome, c.needsLoan), (WorkType.government, 'APSRTC', 85000, true));
       expect(booking.type, BookingType.withConstruction);
       expect(booking.plans.length, 2);
       expect(booking.plan(PaymentPart.plot)!.loan!.bankName, 'SBI');
@@ -213,6 +223,8 @@ void main() {
       expect(find.byType(BookingDetailScreen), findsOneWidget);
       expect(find.text('SBI'), findsOneWidget);
       expect(find.byKey(const ValueKey('house-details')), findsOneWidget);
+      expect(find.text('Government Job · APSRTC'), findsOneWidget);
+      expect(find.text('Needs a home loan'), findsOneWidget);
 
       await _tap(tester, find.byKey(const ValueKey('record-payment')));
       await _type(tester, 'payment-amount', '20,00,000');

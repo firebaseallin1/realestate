@@ -6,10 +6,12 @@ import '../../../core/utils/date_text.dart';
 import '../../../core/utils/money_text.dart';
 import '../../../models/booking.dart';
 import '../../../models/site.dart';
+import '../../../models/work.dart';
 import '../../../widgets/app_form_shell.dart';
 import '../../../widgets/app_button.dart';
 import '../../../widgets/app_dropdown.dart';
 import '../../../widgets/app_text_field.dart';
+import '../../../widgets/work_income_fields.dart';
 
 /// BookingForm books a plot for a customer, in four steps: site and plot,
 /// customer details, with or without construction, and how each part
@@ -220,6 +222,10 @@ class _BookingFormState extends State<BookingForm> {
   final _mobileController = TextEditingController();
   final _emailController = TextEditingController();
   final _addressController = TextEditingController();
+  final _workplaceController = TextEditingController();
+  final _incomeController = TextEditingController();
+  WorkType? _workType;
+  bool? _needsLoan;
   final _plotPlan = _PlanDraft(PaymentPart.plot);
   final _constructionPlan = _PlanDraft(PaymentPart.construction);
   final _house = _HouseDraft();
@@ -253,6 +259,7 @@ class _BookingFormState extends State<BookingForm> {
       _mobileController.text = customer.mobile;
       _emailController.text = customer.email;
       _addressController.text = customer.address;
+      _fillWork(customer);
     }
     if (booking == null) return;
     _type = booking.type;
@@ -260,10 +267,18 @@ class _BookingFormState extends State<BookingForm> {
     _mobileController.text = booking.customer.mobile;
     _emailController.text = booking.customer.email;
     _addressController.text = booking.customer.address;
+    _fillWork(booking.customer);
     for (final plan in booking.plans) {
       (plan.part == PaymentPart.plot ? _plotPlan : _constructionPlan).fill(booking, plan);
     }
     if (booking.house case final house?) _house.fill(house);
+  }
+
+  void _fillWork(Customer customer) {
+    _workType = customer.workType;
+    _workplaceController.text = customer.workplace;
+    _incomeController.text = customer.monthlyIncome == null ? '' : MoneyText.plain(customer.monthlyIncome!);
+    _needsLoan = customer.needsLoan;
   }
 
   /// Rate or area changed: the construction value follows rate × area. It
@@ -304,6 +319,8 @@ class _BookingFormState extends State<BookingForm> {
       _mobileController,
       _emailController,
       _addressController,
+      _workplaceController,
+      _incomeController,
     ]) {
       c.dispose();
     }
@@ -361,6 +378,10 @@ class _BookingFormState extends State<BookingForm> {
     mobile: _mobileController.text.trim(),
     email: _emailController.text.trim(),
     address: _addressController.text.trim(),
+    workType: _workType,
+    workplace: _workplaceController.text.trim(),
+    monthlyIncome: MoneyText.parse(_incomeController.text),
+    needsLoan: _needsLoan,
   );
 
   void _submit() {
@@ -559,6 +580,15 @@ class _BookingFormState extends State<BookingForm> {
             label: 'Address (optional)',
             hintText: 'House, street, city',
             prefixIcon: const Icon(Icons.home_outlined),
+          ),
+          WorkIncomeFields(
+            keyPrefix: 'customer',
+            workType: _workType,
+            onWorkTypeChanged: (type) => setState(() => _workType = type),
+            workplace: _workplaceController,
+            income: _incomeController,
+            needsLoan: _needsLoan,
+            onNeedsLoanChanged: (value) => setState(() => _needsLoan = value),
           ),
 
           // 3. Booking type (fixed once booked)

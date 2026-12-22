@@ -56,7 +56,7 @@ These are separate from the site, unlike the app's model. A booking changing one
 then cannot overwrite an admin saving the layout at the same moment. Unique on `siteId + number`.
 
 **bookings**: `siteId, siteName, plotId?, plotNumber, plotKey, plotSize?, facing?, customer {name,
-mobile, email, address}, type, plans [{part, valuePaise, mode, loan {bankName, amountPaise,
+mobile, email, address, workType?, workplace, monthlyIncomePaise?, needsLoan?}, type, plans [{part, valuePaise, mode, loan {bankName, amountPaise,
 reference, status}}], house?, status, live, bookedOn, bookedById, bookedByName, totalPaidPaise`
 `house` (With Construction only): `{ratePerSqftPaise?, builtUpSqft?, floors, houseType, specification?
 (basic | standard | premium), startDate?, handoverDate?, notes}`. The app fills the construction value

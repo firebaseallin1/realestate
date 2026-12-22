@@ -305,7 +305,15 @@ export class BookingsService {
       return { ...plan, loan: { ...loan, reference: loan.reference ?? '', status } };
     });
 
-    booking.customer = { email: '', address: '', ...dto.customer } as typeof booking.customer;
+    booking.customer = {
+      email: '',
+      address: '',
+      workType: null,
+      workplace: '',
+      monthlyIncomePaise: null,
+      needsLoan: null,
+      ...dto.customer,
+    } as typeof booking.customer;
     booking.plans = plans as typeof booking.plans;
     if (dto.house !== undefined && booking.type === 'withConstruction') booking.house = houseOf(dto.house);
   }

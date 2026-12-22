@@ -1,6 +1,7 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { SchemaTypes, Types } from 'mongoose';
 import type { HydratedDocument } from 'mongoose';
+import { WORK_TYPES } from '../common/work.js';
 
 // Same names as the app's enums.
 export const BOOKING_TYPES = ['withoutConstruction', 'withConstruction'];
@@ -25,6 +26,21 @@ class Customer {
 
   @Prop({ type: String, default: '' })
   address: string;
+
+  /** Work and income, all optional; as on a lead. */
+  @Prop({ type: String, default: null, enum: [...WORK_TYPES, null] })
+  workType: string | null;
+
+  /** Company or business name. */
+  @Prop({ type: String, default: '' })
+  workplace: string;
+
+  @Prop({ type: Number, default: null })
+  monthlyIncomePaise: number | null;
+
+  /** Needs a home loan (true), own funds (false), or not known. */
+  @Prop({ type: Boolean, default: null })
+  needsLoan: boolean | null;
 }
 
 @Schema({ _id: false })

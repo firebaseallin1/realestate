@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../core/api/json.dart';
+import 'work.dart';
 import 'site.dart';
 
 /// BookingType: a plot alone, or a plot with construction by Kaira.
@@ -186,21 +187,51 @@ class Customer {
   final String email;
   final String address;
 
+  /// Work and income, all optional.
+  final WorkType? workType;
+
+  /// Company or business name.
+  final String workplace;
+  final double? monthlyIncome;
+
+  /// Needs a home loan (true), own funds (false), or not known (null).
+  final bool? needsLoan;
+
   const Customer({
     required this.name,
     required this.mobile,
     this.email = '',
     this.address = '',
+    this.workType,
+    this.workplace = '',
+    this.monthlyIncome,
+    this.needsLoan,
   });
 
   factory Customer.fromJson(Map<String, dynamic> json) => Customer(
-        name: json['name'] as String,
-        mobile: json['mobile'] as String? ?? '',
-        email: json['email'] as String? ?? '',
-        address: json['address'] as String? ?? '',
-      );
+    name: json['name'] as String,
+    mobile: json['mobile'] as String? ?? '',
+    email: json['email'] as String? ?? '',
+    address: json['address'] as String? ?? '',
+    workType: json['workType'] == null ? null : WorkType.values.byName(json['workType'] as String),
+    workplace: json['workplace'] as String? ?? '',
+    monthlyIncome: json['monthlyIncomePaise'] == null ? null : fromPaise(json['monthlyIncomePaise'] as num),
+    needsLoan: json['needsLoan'] as bool?,
+  );
 
-  Map<String, dynamic> toJson() => {'name': name, 'mobile': mobile, 'email': email, 'address': address};
+  Map<String, dynamic> toJson() => {
+    'name': name,
+    'mobile': mobile,
+    'email': email,
+    'address': address,
+    'workType': workType?.name,
+    'workplace': workplace,
+    'monthlyIncomePaise': monthlyIncome == null ? null : toPaise(monthlyIncome!),
+    'needsLoan': needsLoan,
+  };
+
+  /// e.g. "Salaried · Infosys".
+  String get workSummary => [?workType?.label, if (workplace.isNotEmpty) workplace].join(' · ');
 }
 
 /// Booking is one plot booked for a customer, with its payment plans

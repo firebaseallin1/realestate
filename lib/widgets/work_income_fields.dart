@@ -1,16 +1,16 @@
 import 'package:flutter/material.dart';
 
-import '../../../core/theme/app_colors.dart';
-import '../../../core/theme/app_typography.dart';
-import '../../../core/utils/money_text.dart';
-import '../../../models/lead.dart';
-import '../../../widgets/app_dropdown.dart';
-import '../../../widgets/app_text_field.dart';
+import '../core/theme/app_colors.dart';
+import '../core/theme/app_typography.dart';
+import '../core/utils/money_text.dart';
+import '../models/work.dart';
+import '../widgets/app_dropdown.dart';
+import '../widgets/app_text_field.dart';
 
 /// WorkIncomeFields asks how someone earns: work type, company or business,
 /// monthly income and whether they need a home loan. All optional. Used by
-/// the lead form and the enquiry form a visitor fills in ([keyPrefix]
-/// 'lead' or 'enquiry').
+/// the lead form, the enquiry form a visitor fills in and the booking
+/// form's customer details ([keyPrefix] 'lead', 'enquiry' or 'customer').
 class WorkIncomeFields extends StatelessWidget {
   final String keyPrefix;
   final WorkType? workType;

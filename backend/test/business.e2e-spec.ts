@@ -490,6 +490,25 @@ describe('Sites, bookings and construction', () => {
       // Nothing paid at booking is fine too.
       expect((await onLoan('41', []).expect(201)).body.payments).toHaveLength(0);
     });
+    it('keeps the customer\'s work and income on the booking', async () => {
+      const site = await newSite();
+      const work = { workType: 'government', workplace: 'APSRTC', monthlyIncomePaise: 85_000_00, needsLoan: true };
+      await as('sales').post('/bookings', { ...plotOnly(site.id, '1'), customer: { ...customer, workType: 'pilot' } }).expect(400);
+      await as('sales').post('/bookings', { ...plotOnly(site.id, '1'), customer: { ...customer, monthlyIncomePaise: -1 } }).expect(400);
+
+      const plain = (await as('sales').post('/bookings', plotOnly(site.id, '2')).expect(201)).body;
+      expect(plain.customer).toMatchObject({ workType: null, workplace: '', monthlyIncomePaise: null, needsLoan: null });
+
+      const booking = (await as('sales').post('/bookings', { ...plotOnly(site.id, '1'), customer: { ...customer, ...work } }).expect(201)).body;
+      expect(booking.customer).toMatchObject({ name: 'Kiran', ...work });
+
+      // Correcting the booking updates them.
+      await as('admin').post(`/bookings/${booking.id}/approve`).expect(200);
+      const plans = [{ part: 'plot', valuePaise: 100_000, mode: 'fullPayment' }];
+      const edited = (await as('admin').patch(`/bookings/${booking.id}`, { customer: { ...customer, ...work, needsLoan: false }, plans }).expect(200)).body;
+      expect(edited.customer).toMatchObject({ ...work, needsLoan: false });
+    });
+
     it('keeps the house details of a With Construction booking, for sales and site staff', async () => {
       const site = await newSite();
       const house = {

@@ -9,7 +9,7 @@ import '../../../models/site.dart';
 import '../../../widgets/app_dropdown.dart';
 import '../../../widgets/app_form_shell.dart';
 import '../../../widgets/app_text_field.dart';
-import 'work_income_fields.dart';
+import '../../../widgets/work_income_fields.dart';
 
 /// LeadForm adds a lead with their basic details, or edits one ([lead]).
 /// A new lead can have its first follow-up date set right away.

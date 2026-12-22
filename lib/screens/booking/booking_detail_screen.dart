@@ -7,6 +7,7 @@ import '../../core/utils/date_text.dart';
 import '../../core/utils/money_text.dart';
 import '../../core/utils/responsive.dart';
 import '../../models/booking.dart';
+import '../../models/work.dart';
 import '../../widgets/app_button.dart';
 import '../../widgets/app_form_sheet.dart';
 import '../../widgets/full_screen_dialog.dart';
@@ -630,6 +631,9 @@ class _DetailsCard extends StatelessWidget {
           _InfoRow('Mobile', c.mobile),
           if (c.email.isNotEmpty) _InfoRow('Email', c.email),
           if (c.address.isNotEmpty) _InfoRow('Address', c.address),
+          if (c.workSummary.isNotEmpty) _InfoRow('Work', c.workSummary),
+          if (c.monthlyIncome != null) _InfoRow('Monthly Income', MoneyText.full(c.monthlyIncome!)),
+          if (c.needsLoan != null) _InfoRow('Home Loan', loanLabel(c.needsLoan)),
           Divider(color: AppColors.lightBorder, height: 20),
           _InfoRow('Site', booking.siteName),
           _InfoRow('Plot No.', booking.plotNumber),

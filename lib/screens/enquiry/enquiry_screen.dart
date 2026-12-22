@@ -12,7 +12,7 @@ import '../../widgets/app_button.dart';
 import '../../widgets/app_dropdown.dart';
 import '../../widgets/app_text_field.dart';
 import '../../models/lead.dart';
-import '../leads/widgets/work_income_fields.dart';
+import '../../widgets/work_income_fields.dart';
 
 /// EnquiryScreen is the page a visitor's phone opens on scanning an
 /// enquiry QR code. No sign-in: they fill in their details and send them,

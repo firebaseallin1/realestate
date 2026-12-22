@@ -2,12 +2,13 @@ import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { SchemaTypes, Types } from 'mongoose';
 import type { HydratedDocument } from 'mongoose';
 import { BOOKING_TYPES } from '../bookings/booking.schema.js';
+import { WORK_TYPES } from '../common/work.js';
+
+export { WORK_TYPES };
 
 // Same names as the app's enums.
 export const LEAD_SOURCES = ['walkIn', 'phoneCall', 'website', 'referral', 'socialMedia', 'advertisement', 'qrCode', 'other'];
 export const LEAD_STATUSES = ['newLead', 'contacted', 'interested', 'siteVisit', 'negotiation', 'won', 'lost'];
-/** How the person earns, to judge budget and loan eligibility. */
-export const WORK_TYPES = ['salaried', 'selfEmployed', 'business', 'government', 'professional', 'nri', 'retired', 'other'];
 export const FOLLOW_UP_MODES = ['call', 'whatsApp', 'siteVisit', 'meeting', 'email'];
 
 /** Won and lost leads need no more follow-ups. */
