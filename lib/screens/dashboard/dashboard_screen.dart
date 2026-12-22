@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../core/api/api_client.dart';
@@ -39,6 +41,7 @@ import '../leads/lead_detail_screen.dart';
 import '../leads/leads_section.dart';
 import '../leads/widgets/enquiry_qr_panel.dart';
 import '../leads/widgets/lead_form.dart';
+import '../leads/widgets/lead_widgets.dart';
 import '../settings/settings_section.dart';
 import '../site_layout/site_layout_screen.dart';
 import 'sections/coming_soon_section.dart';
@@ -53,6 +56,7 @@ import 'views/dashboard_mobile_view.dart';
 import 'views/dashboard_web_view.dart';
 import 'widgets/dashboard_notifications.dart';
 import 'widgets/dashboard_section.dart';
+import 'widgets/lead_reminders.dart';
 import 'widgets/location_form.dart';
 import 'widgets/site_form.dart';
 import 'widgets/user_form.dart';
@@ -131,7 +135,64 @@ class _DashboardScreenState extends State<DashboardScreen> {
     _leadController.customers.addListener(_onDataUpdate);
     _searchController = TextEditingController(text: _siteController.query);
     _usesServer = ApiClient.instance.isSignedIn && identical(_siteController, SiteController.instance);
-    if (_usesServer) WidgetsBinding.instance.addPostFrameCallback((_) => _loadData());
+    if (_usesServer) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _loadData();
+        _startLeadPolling();
+      });
+    } else {
+      _knownQrLeads = _qrLeadIds();
+    }
+  }
+
+  /// Checks for new leads every minute while the dashboard is open, so a
+  /// QR enquiry shows up without moving between pages.
+  Timer? _leadPoll;
+
+  void _startLeadPolling() {
+    if (!mounted || !DashboardSection.leads.allows(_user.role)) return;
+    _leadPoll = Timer.periodic(const Duration(minutes: 1), (_) async {
+      try {
+        await _leadController.load();
+      } catch (error) {
+        debugPrint('Could not check for new leads: $error');
+      }
+    });
+  }
+
+  /// QR enquiries already seen, so only new ones pop up. Null until the
+  /// first load, which must not announce every old enquiry.
+  Set<String>? _knownQrLeads;
+
+  Set<String> _qrLeadIds() => {
+    for (final lead in _leadController.leads)
+      if (lead.source == LeadSource.qrCode) lead.id,
+  };
+
+  /// Announces QR enquiries that arrived since the last check.
+  void _announceNewQrLeads() {
+    final known = _knownQrLeads;
+    if (known == null || !DashboardSection.leads.allows(_user.role)) return;
+    final fresh = _leadController.leads.where((l) => l.source == LeadSource.qrCode && !known.contains(l.id)).toList();
+    if (fresh.isEmpty) return;
+    known.addAll(fresh.map((l) => l.id));
+    _showMessage(
+      fresh.length == 1
+          ? 'New QR enquiry from ${fresh.single.name}. Follow up today.'
+          : '${fresh.length} new QR enquiries. Follow up today.',
+    );
+  }
+
+  /// After signing in: how many leads need attention today.
+  void _announceTodaysReminders() {
+    if (!DashboardSection.leads.allows(_user.role)) return;
+    final reminders = LeadReminder.fromLeads(_leadController.leads, leadToday());
+    if (reminders.isEmpty) return;
+    _showMessage(
+      reminders.length == 1
+          ? '1 lead to follow up today: ${reminders.single.lead.name}.'
+          : '${reminders.length} leads to follow up today. See them on your dashboard.',
+    );
   }
 
   /// True in the live app; tests work on sample data in memory.
@@ -161,6 +222,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
       _firstLoadDone = true;
       _loadError = problem;
     });
+    if (problem == null && _knownQrLeads == null) {
+      _knownQrLeads = _qrLeadIds();
+      _announceTodaysReminders();
+    }
   }
 
   /// Moving between pages picks up what others have changed, at most every
@@ -171,7 +236,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
   }
 
   void _onDataUpdate() {
-    if (mounted) setState(() {});
+    if (!mounted) return;
+    setState(() {});
+    _announceNewQrLeads();
   }
 
   @override
@@ -182,6 +249,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     _constructionController.removeListener(_onDataUpdate);
     _leadController.removeListener(_onDataUpdate);
     _leadController.customers.removeListener(_onDataUpdate);
+    _leadPoll?.cancel();
     _searchController.dispose();
     super.dispose();
   }
@@ -497,12 +565,16 @@ class _DashboardScreenState extends State<DashboardScreen> {
   /// Ids of notifications already seen, so the badge only counts new ones.
   final Set<String> _readNotifications = {};
 
-  /// The bell with today's alerts, shared by both frames' top bars. The
-  /// portfolio alerts lead to Admin pages, so only Admins get them.
+  /// The bell with today's alerts, shared by both frames' top bars. Those
+  /// who handle leads get their reminders; the portfolio alerts lead to
+  /// Admin pages, so only Admins get them.
   Widget _buildNotificationBell(AppUser user) {
-    final notifications = user.role == UserRole.admin
-        ? DashboardNotification.fromData(_siteController, bookings: _bookingController)
-        : <DashboardNotification>[];
+    final notifications = [
+      if (DashboardSection.leads.allows(user.role))
+        ...DashboardNotification.fromLeads(_leadController.leads, leadToday()),
+      if (user.role == UserRole.admin)
+        ...DashboardNotification.fromData(_siteController, bookings: _bookingController),
+    ];
     final unread = notifications.where((n) => !_readNotifications.contains(n.id)).length;
 
     return NotificationBell(
@@ -510,6 +582,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
       unreadCount: unread,
       onOpened: () => setState(() => _readNotifications.addAll(notifications.map((n) => n.id))),
       onSelected: (n) {
+        if (n.leadId case final leadId?) {
+          _changeSection(DashboardSection.leads);
+          if (_leadController.leadById(leadId) case final lead?) _openLead(lead);
+          return;
+        }
         _siteController.selectLocation(n.location);
         _changeSection(n.section);
       },
@@ -567,21 +644,41 @@ class _DashboardScreenState extends State<DashboardScreen> {
     _changeSection(DashboardSection.sites);
   }
 
+  /// The Admin's portfolio overview.
+  Widget _adminOverview(bool wide) {
+    return OverviewSection(
+      controller: _siteController,
+      wide: wide,
+      onOpenLocation: _openLocation,
+      onViewAllSites: () {
+        _siteController.selectLocation(null);
+        _changeSection(DashboardSection.sites);
+      },
+    );
+  }
+
   /// The current section's content, shared by both frames.
   Widget _buildContent(AppUser user, {required bool wide}) {
     switch (_section) {
       case DashboardSection.overview:
-        if (user.role != UserRole.admin) {
-          return RoleHomeSection(user: user, controller: _siteController, wide: wide, onOpenSection: _changeSection);
-        }
-        return OverviewSection(
-          controller: _siteController,
-          wide: wide,
-          onOpenLocation: _openLocation,
-          onViewAllSites: () {
-            _siteController.selectLocation(null);
-            _changeSection(DashboardSection.sites);
-          },
+        final home = user.role != UserRole.admin
+            ? RoleHomeSection(user: user, controller: _siteController, wide: wide, onOpenSection: _changeSection)
+            : _adminOverview(wide);
+        final reminders = DashboardSection.leads.allows(user.role)
+            ? LeadReminder.fromLeads(_leadController.leads, leadToday())
+            : const <LeadReminder>[];
+        if (reminders.isEmpty) return home;
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            LeadRemindersPanel(
+              reminders: reminders,
+              onOpenLead: _openLead,
+              onViewAll: () => _changeSection(DashboardSection.leads),
+            ),
+            SizedBox(height: wide ? 16 : 12),
+            home,
+          ],
         );
       case DashboardSection.sites:
         return SitesSection(

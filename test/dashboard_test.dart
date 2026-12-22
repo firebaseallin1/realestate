@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:real_estate/core/controllers/lead_controller.dart';
 import 'package:real_estate/core/controllers/site_controller.dart';
 import 'package:real_estate/core/controllers/user_controller.dart';
 import 'package:real_estate/core/repositories/local_user_repository.dart';
 import 'package:real_estate/models/app_user.dart';
+import 'package:real_estate/models/lead.dart';
 import 'package:real_estate/widgets/app_dropdown.dart';
 import 'package:real_estate/screens/dashboard/dashboard_screen.dart';
 import 'package:real_estate/screens/dashboard/sections/role_home_section.dart';
@@ -13,10 +15,18 @@ import 'package:real_estate/screens/dashboard/views/dashboard_web_view.dart';
 import 'package:real_estate/screens/dashboard/widgets/dashboard_notifications.dart';
 import 'package:real_estate/screens/dashboard/widgets/dashboard_section.dart';
 import 'package:real_estate/screens/dashboard/widgets/hero_banner.dart';
+import 'package:real_estate/screens/dashboard/widgets/lead_reminders.dart';
+import 'package:real_estate/screens/leads/lead_detail_screen.dart';
 import 'package:real_estate/screens/dashboard/widgets/location_card.dart';
 import 'package:real_estate/screens/dashboard/widgets/site_card.dart';
 
-Future<SiteController> _pumpDashboard(WidgetTester tester, Size size, {Object? user, UserController? users}) async {
+Future<SiteController> _pumpDashboard(
+  WidgetTester tester,
+  Size size, {
+  Object? user,
+  UserController? users,
+  LeadController? leads,
+}) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1.0;
   addTearDown(tester.view.reset);
@@ -29,7 +39,11 @@ Future<SiteController> _pumpDashboard(WidgetTester tester, Size size, {Object? u
     MaterialApp(
       onGenerateRoute: (settings) => MaterialPageRoute(
         settings: RouteSettings(arguments: argument),
-        builder: (_) => DashboardScreen(controller: controller, userController: users ?? UserController.test()),
+        builder: (_) => DashboardScreen(
+          controller: controller,
+          userController: users ?? UserController.test(),
+          leadController: leads,
+        ),
       ),
     ),
   );
@@ -409,15 +423,17 @@ void main() {
     await _pumpDashboard(tester, desktop);
 
     expect(find.descendant(of: find.byType(UserGreeting), matching: find.text('Priya')), findsOneWidget);
-    // 1 booking to approve + 2 upcoming launches + 2 sites selling fast
-    // in the sample data.
+    // 1 follow-up today + 1 overdue + 1 booking to approve + 2 upcoming
+    // launches + 2 sites selling fast in the sample data.
     expect(
-      find.descendant(of: find.byKey(const ValueKey('notification-badge')), matching: find.text('5')),
+      find.descendant(of: find.byKey(const ValueKey('notification-badge')), matching: find.text('7')),
       findsOneWidget,
     );
 
     await tester.tap(find.byKey(const ValueKey('notification-bell')));
     await tester.pumpAndSettle();
+    expect(find.text('Follow up today'), findsOneWidget);
+    expect(find.text('Follow-up overdue'), findsOneWidget);
     expect(find.text('Booking to approve'), findsOneWidget);
     expect(find.text('Upcoming launch'), findsNWidgets(2));
     expect(find.text('Selling fast'), findsNWidgets(2));
@@ -508,14 +524,104 @@ void main() {
     }
   });
 
-  testWidgets('Non-admin roles get no portfolio alerts', (tester) async {
+  testWidgets('Sales get lead reminders but no portfolio alerts; other roles get neither', (tester) async {
     final users = UserController.test();
     await _pumpDashboard(tester, desktop, user: users.findByUsername('sales'), users: users);
 
+    // Suresh is due today and Anitha is overdue in the sample leads.
+    expect(
+      find.descendant(of: find.byKey(const ValueKey('notification-badge')), matching: find.text('2')),
+      findsOneWidget,
+    );
+    await tester.tap(find.byKey(const ValueKey('notification-bell')));
+    await tester.pumpAndSettle();
+    expect(find.text('Follow-up overdue'), findsOneWidget);
+    expect(find.text('Booking to approve'), findsNothing);
+    expect(find.text('Upcoming launch'), findsNothing);
+
+    // Tapping one opens that lead.
+    await tester.tap(find.text('Follow up today'));
+    await tester.pumpAndSettle();
+    expect(find.byType(LeadDetailScreen), findsOneWidget);
+    expect(find.text('Suresh Babu'), findsWidgets);
+
+    await _pumpDashboard(tester, desktop, user: users.findByUsername('manager'), users: users);
     expect(find.byKey(const ValueKey('notification-badge')), findsNothing);
+    expect(find.byKey(const ValueKey('lead-reminders')), findsNothing);
     await tester.tap(find.byKey(const ValueKey('notification-bell')));
     await tester.pumpAndSettle();
     expect(find.text("You're all caught up."), findsOneWidget);
+  });
+
+  testWidgets('Dashboard lists the leads to follow up today, and pops up new QR enquiries', (tester) async {
+    for (final size in [desktop, phone]) {
+      final users = UserController.test();
+      final leads = LeadController();
+      await _pumpDashboard(tester, size, user: users.findByUsername('sales'), users: users, leads: leads);
+
+      final panel = find.byKey(const ValueKey('lead-reminders'));
+      expect(panel, findsOneWidget);
+      expect(find.descendant(of: panel, matching: find.text('1 overdue · 1 due today')), findsOneWidget);
+      expect(find.byKey(const ValueKey('lead-reminder-l2')), findsOneWidget);
+      expect(find.byKey(const ValueKey('lead-reminder-l1')), findsOneWidget);
+      // Mohan's follow-up is in 2 days.
+      expect(find.byKey(const ValueKey('lead-reminder-l3')), findsNothing);
+
+      // Someone scans the QR code and sends their details.
+      final today = DateTime.now();
+      await leads.addLead(
+        Lead(
+          id: 'qr-1',
+          name: 'Kavya Nair',
+          mobile: '9000077777',
+          source: LeadSource.qrCode,
+          nextFollowUp: DateTime(today.year, today.month, today.day),
+          createdAt: today,
+        ),
+      );
+      await tester.pump();
+      expect(find.text('New QR enquiry from Kavya Nair. Follow up today.'), findsOneWidget);
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(of: panel, matching: find.text('1 new QR enquiry · 1 overdue · 1 due today')),
+        findsOneWidget,
+      );
+      expect(
+        tester.getTopLeft(find.byKey(const ValueKey('lead-reminder-qr-1'))).dy,
+        lessThan(tester.getTopLeft(find.byKey(const ValueKey('lead-reminder-l2'))).dy),
+      );
+
+      await tester.tap(find.byKey(const ValueKey('lead-reminder-qr-1')));
+      await tester.pumpAndSettle();
+      expect(find.byType(LeadDetailScreen), findsOneWidget);
+      expect(find.text('Kavya Nair'), findsWidgets);
+    }
+  });
+
+  test('Lead reminders skip closed leads and contacted QR enquiries', () {
+    final today = DateTime(2026, 12, 22);
+    Lead lead(String id, {LeadSource source = LeadSource.walkIn, LeadStatus status = LeadStatus.contacted, int? due}) =>
+        Lead(
+          id: id,
+          name: id,
+          mobile: '9',
+          source: source,
+          status: status,
+          nextFollowUp: due == null ? null : today.add(Duration(days: due)),
+          createdAt: today,
+        );
+    final reminders = LeadReminder.fromLeads([
+      lead('today', due: 0),
+      lead('late', due: -3),
+      lead('later', due: 1),
+      lead('lost', status: LeadStatus.lost, due: 0),
+      lead('qr', source: LeadSource.qrCode, status: LeadStatus.newLead, due: 0),
+      lead('qr-called', source: LeadSource.qrCode, due: 4),
+    ], today);
+    expect(
+      [for (final r in reminders) (r.lead.id, r.kind)],
+      [('qr', LeadReminderKind.qrEnquiry), ('late', LeadReminderKind.overdue), ('today', LeadReminderKind.dueToday)],
+    );
   });
 
   testWidgets('Admin adds a user with a role and can filter and remove users', (tester) async {

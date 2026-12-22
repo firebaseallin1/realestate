@@ -5,8 +5,10 @@ import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../models/app_user.dart';
 import '../../../models/booking.dart';
+import '../../../models/lead.dart';
 import '../../../models/site.dart';
 import 'dashboard_section.dart';
+import 'lead_reminders.dart';
 
 /// DashboardNotification is one alert worked out from the current data.
 /// [id] stays the same while the alert holds, so it can be marked read.
@@ -19,6 +21,9 @@ class DashboardNotification {
   final DashboardSection section;
   final String? location;
 
+  /// The lead it is about, opened when tapped.
+  final String? leadId;
+
   const DashboardNotification({
     required this.id,
     required this.icon,
@@ -27,7 +32,23 @@ class DashboardNotification {
     required this.message,
     required this.section,
     this.location,
+    this.leadId,
   });
+
+  /// Leads to act on today: new QR enquiries, overdue follow-ups and
+  /// follow-ups due today.
+  static List<DashboardNotification> fromLeads(Iterable<Lead> leads, DateTime today) => [
+    for (final reminder in LeadReminder.fromLeads(leads, today))
+      DashboardNotification(
+        id: reminder.id,
+        icon: reminder.kind.icon,
+        color: reminder.kind.color,
+        title: reminder.kind.title,
+        message: reminder.message,
+        section: DashboardSection.leads,
+        leadId: reminder.lead.id,
+      ),
+  ];
 
   /// Alerts worth a look right now: bookings waiting for approval,
   /// upcoming launches, sites that are almost sold out, and locations
