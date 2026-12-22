@@ -287,6 +287,8 @@ export class GodownsService {
         date: payment.date,
         method: payment.method,
         reference: payment.reference,
+        supplierId: payment.supplierId?.toString() ?? null,
+        supplierPaymentId: payment.supplierPaymentId?.toString() ?? null,
       })),
       issues: issues.map((issue) => {
         const booking = bookings.find((b) => b._id.equals(issue.bookingId));

@@ -90,6 +90,16 @@ odd paise going to the first houses; projects list their shares as `labour`.
 **labourPayments**: `kind (worker | contractor), targetId, amountPaise, date, method, reference,
 createdBy` (old worker `expensePayments` are moved here at start-up)
 
+**suppliers**: `name, phone, gstin, supplies, openingBalancePaise, aliases[], active, revision`
+A purchase (godown item or house material delivery) belongs to the supplier whose name or alias
+matches its typed `supplier`, ignoring case and spaces. A renamed supplier keeps the old name as an alias.
+
+**supplierPayments**: `supplierId, amountPaise, openingPaise, date, method, reference, createdBy,
+createdByName`. Paying a supplier from Payments goes to their opening balance first, then their oldest
+unpaid deliveries; each part is saved as a `godownPayments` or material `expensePayments` row with
+`supplierId` and `supplierPaymentId` set. Those go to the named supplier's deliveries on the item first;
+payments made on the item itself go to its oldest delivery first.
+
 **materialBills**: `projectId, fileId, fileSha256, supplier, billNumber, date`
 The same file, or the same bill number from the same supplier, is refused as `DUPLICATE_BILL`
 unless `allowDuplicate` is sent.
@@ -170,6 +180,7 @@ server checks every request. Admin can do everything.
 | Labour: add and edit workers and contractors, pay wages | No | Yes | No |
 | Labour: see workers and contractors, mark and change attendance | No | Yes | Yes, own houses only (sheets of their sites) |
 | Godowns: buy in (by hand or bill), pay suppliers | No | Yes | No |
+| Suppliers: add and edit, pay from Payments | No | Yes | No |
 | Godowns: see stock, issue to a house | No | Yes | Yes, own sites and houses only |
 
 Decided: a Site Manager keeps full access to labour, materials and payments, as the app allows
@@ -208,6 +219,8 @@ GET    /godowns              POST /godowns/:siteId/purchases | /bills | /payment
        (an issue answers with the godown and the house; a house lists its issues as `issued`)
 GET    /labour               POST|PATCH /labour/workers[/:id] | /labour/contractors[/:id]
 POST   /labour/attendance    PUT|DELETE /labour/attendance/:id    POST /labour/payments
+GET    /suppliers            POST /suppliers    PATCH /suppliers/:id    POST /suppliers/:id/payments
+       (each answers with every supplier and supplier payment)
        (attendance answers with the labour books and every house whose cost changed)
 GET|PUT /settings/file-storage   POST /settings/file-storage/move   (Admin)
 GET /settings/theme (anyone, even signed out)   PUT /settings/theme (Admin): any of theme (sage|ocean|indigo|terracotta|graphite|plum), font (josefin|poppins|serif|system), textSize (small|normal|large|extraLarge)

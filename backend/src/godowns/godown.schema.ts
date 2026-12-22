@@ -111,6 +111,13 @@ export class GodownPayment {
 
   @Prop({ type: SchemaTypes.ObjectId, required: true })
   createdBy: Types.ObjectId;
+
+  /** Set when paid from Payments: the supplier it was paid to, and that payment. */
+  @Prop({ type: SchemaTypes.ObjectId, default: null })
+  supplierId: Types.ObjectId | null;
+
+  @Prop({ type: SchemaTypes.ObjectId, default: null, index: true })
+  supplierPaymentId: Types.ObjectId | null;
 }
 export type GodownPaymentDocument = HydratedDocument<GodownPayment>;
 export const GodownPaymentSchema = SchemaFactory.createForClass(GodownPayment);

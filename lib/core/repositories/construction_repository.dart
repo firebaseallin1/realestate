@@ -3,6 +3,7 @@ import '../../models/construction.dart';
 import '../../models/godown.dart';
 import '../../models/labour.dart';
 import '../../models/site.dart';
+import '../../models/supplier.dart';
 import '../utils/material_bill_parser.dart';
 import '../api/api_client.dart';
 import 'file_repository.dart';
@@ -197,6 +198,24 @@ class ConstructionRepository {
 
   Future<LabourBooks> addLabourPayment(LabourPayment payment) async =>
       _books(await _api.post('/labour/payments', body: payment.toJson()));
+
+  // Suppliers, paid from one place.
+
+  (List<Supplier>, List<SupplierPayment>) _suppliers(Map<String, dynamic>? json) => (
+    [for (final s in json!['suppliers'] as List<dynamic>) Supplier.fromJson(s as Map<String, dynamic>)],
+    [for (final p in json['payments'] as List<dynamic>) SupplierPayment.fromJson(p as Map<String, dynamic>)],
+  );
+
+  Future<(List<Supplier>, List<SupplierPayment>)> fetchSuppliers() async => _suppliers(await _api.get('/suppliers'));
+
+  Future<(List<Supplier>, List<SupplierPayment>)> addSupplier(Supplier supplier) async =>
+      _suppliers(await _api.post('/suppliers', body: supplier.toJson()));
+
+  Future<(List<Supplier>, List<SupplierPayment>)> updateSupplier(Supplier supplier) async =>
+      _suppliers(await _api.patch('/suppliers/${supplier.id}', body: supplier.toJson()));
+
+  Future<(List<Supplier>, List<SupplierPayment>)> paySupplier(SupplierPayment payment) async =>
+      _suppliers(await _api.post('/suppliers/${payment.supplierId}/payments', body: payment.toJson()));
 
   (LabourBooks, List<ConstructionProject>) _withHouses(Map<String, dynamic>? json) => (
     LabourBooks.fromJson(json!['labour'] as Map<String, dynamic>),

@@ -43,10 +43,12 @@ enum DashboardSection {
 
   // Admin
   bookingApproval('Booking Approval', 'Approve bookings raised by sales', Icons.fact_check_outlined, MenuGroup.transactions, _admin),
+  payments('Payments', 'Pay workers, contractors and suppliers', Icons.account_balance_wallet_outlined, MenuGroup.transactions, _manager),
   locations('Locations', 'Cities and areas you manage', Icons.location_city_outlined, MenuGroup.masters, _admin),
   sites('Sites', 'Every project across your locations', Icons.domain_outlined, MenuGroup.masters, _admin),
   propertyUnits('Property Units', 'Plots and units across your projects', Icons.grid_view_outlined, MenuGroup.masters, _admin),
   users('Users', 'Team members and their roles', Icons.manage_accounts_outlined, MenuGroup.masters, _admin),
+  suppliers('Suppliers', 'Material suppliers and opening balances', Icons.local_shipping_outlined, MenuGroup.masters, _manager),
   inventoryReport('Inventory Report', 'Site-wise unit inventory', Icons.table_chart_outlined, MenuGroup.reports, _admin),
   locationReport('Location Report', 'Location-wise sales summary', Icons.summarize_outlined, MenuGroup.reports, _admin),
 

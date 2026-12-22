@@ -123,6 +123,10 @@ class GodownPayment {
   final PaymentMethod method;
   final String reference;
 
+  /// Set when paid from Payments: the supplier it was paid to, and that payment.
+  final String? supplierId;
+  final String? supplierPaymentId;
+
   const GodownPayment({
     required this.id,
     required this.itemId,
@@ -130,6 +134,8 @@ class GodownPayment {
     required this.date,
     required this.method,
     this.reference = '',
+    this.supplierId,
+    this.supplierPaymentId,
   });
 
   factory GodownPayment.fromJson(Map<String, dynamic> json) => GodownPayment(
@@ -139,6 +145,8 @@ class GodownPayment {
     date: dayFromJson(json['date'] as String),
     method: PaymentMethod.values.byName(json['method'] as String),
     reference: json['reference'] as String? ?? '',
+    supplierId: json['supplierId'] as String?,
+    supplierPaymentId: json['supplierPaymentId'] as String?,
   );
 
   Map<String, dynamic> toJson() => {

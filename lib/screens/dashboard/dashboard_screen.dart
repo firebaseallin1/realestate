@@ -42,6 +42,9 @@ import '../leads/leads_section.dart';
 import '../leads/widgets/enquiry_qr_panel.dart';
 import '../leads/widgets/lead_form.dart';
 import '../leads/widgets/lead_widgets.dart';
+import '../payments/payments_section.dart';
+import '../payments/supplier_forms.dart';
+import '../payments/suppliers_section.dart';
 import '../settings/settings_section.dart';
 import '../site_layout/site_layout_screen.dart';
 import 'sections/coming_soon_section.dart';
@@ -753,6 +756,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
         return LabourSection(controller: _constructionController, wide: wide);
       case DashboardSection.godownStock:
         return GodownSection(controller: _constructionController, user: user, wide: wide);
+      case DashboardSection.payments:
+        return PaymentsSection(controller: _constructionController, wide: wide, userName: user.name);
+      case DashboardSection.suppliers:
+        return SuppliersSection(controller: _constructionController, wide: wide, userName: user.name);
       case DashboardSection.appSettings:
         return SettingsSection(controller: _settingsController, themeController: widget.themeController);
       case DashboardSection.leads:
@@ -790,6 +797,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
         return DashboardAction(label: 'Add User', icon: Icons.person_add_alt_1_rounded, onPressed: () => _openUserForm());
       case DashboardSection.leads:
         return DashboardAction(label: 'New Lead', icon: Icons.person_add_alt_1_rounded, onPressed: _openLeadForm);
+      case DashboardSection.suppliers:
+        return DashboardAction(
+          label: 'Add Supplier',
+          icon: Icons.add_business_rounded,
+          onPressed: () => showSupplierEditor(context, _constructionController),
+        );
       default:
         return null;
     }

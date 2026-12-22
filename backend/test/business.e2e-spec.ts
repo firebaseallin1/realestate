@@ -896,6 +896,61 @@ describe('Sites, bookings and construction', () => {
     });
   });
 
+  describe('suppliers', () => {
+    const list = async (who = 'manager') => (await as(who).get('/suppliers').expect(200)).body;
+
+    it('keeps suppliers and pays them from one place, oldest purchases first', async () => {
+      const site = await newSite();
+      const house = await newProject();
+      const balaji = { name: 'Balaji Cements', phone: '98480 77777', gstin: ' 37abcde1234f1z5 ', supplies: 'Cement', openingBalancePaise: 1_000_000 };
+      await as('sales').post('/suppliers', balaji).expect(403);
+      await as('incharge').get('/suppliers').expect(403);
+      const created = (await as('manager').post('/suppliers', balaji).expect(201)).body;
+      const id = created.suppliers.find((s: { name: string }) => s.name === 'Balaji Cements').id;
+      expect(created.suppliers.find((s: { id: string }) => s.id === id)).toMatchObject({ gstin: '37ABCDE1234F1Z5', aliases: [], active: true });
+      const twice = await as('admin').post('/suppliers', { name: ' balaji  CEMENTS ' }).expect(409);
+      expect(twice.body.code).toBe('DUPLICATE_SUPPLIER');
+      await as('admin').post('/suppliers', { name: 'Kaveri Traders', openingBalancePaise: -1 }).expect(400);
+
+      // Cement bought into the godown from Balaji, then from someone else; steel for a house from Balaji.
+      const bags = { date: '2026-11-01', name: 'Cement', quantity: 10, unit: 'bags', ratePaise: 38_000, supplier: 'balaji cements' };
+      await as('manager').post(`/godowns/${site.id}/purchases`, bags).expect(201);
+      const item = (await as('manager').post(`/godowns/${site.id}/purchases`, { ...bags, date: '2026-11-02', quantity: 5, ratePaise: 40_000, supplier: 'Other Traders' }).expect(201)).body.items[0];
+      await as('admin').post(`/projects/${house}/materials`, { date: '2026-10-15', name: 'Steel', quantity: 100, unit: 'kg', ratePaise: 6_000, supplier: 'BALAJI CEMENTS' }).expect(201);
+      // Paid on the item itself: that goes to its oldest delivery, Balaji's.
+      await as('manager').post(`/godowns/${site.id}/payments`, { itemId: item.id, amountPaise: 100_000, date: '2026-11-03', method: 'cash' }).expect(201);
+
+      // Owed: ₹10,000 opening + ₹2,800 cement + ₹6,000 steel.
+      const pay = { amountPaise: 1_880_001, date: '2026-11-10', method: 'bankTransfer', reference: 'NEFT 9' };
+      const over = await as('manager').post(`/suppliers/${id}/payments`, pay).expect(409);
+      expect(over.body).toEqual({ code: 'MORE_THAN_DUE', message: 'More than the ₹18,800 due.' });
+
+      // The opening balance first, then the oldest purchase: the steel.
+      const first = (await as('manager').post(`/suppliers/${id}/payments`, { ...pay, amountPaise: 1_500_000 }).expect(201)).body;
+      expect(first.payments.find((p: { supplierId: string }) => p.supplierId === id)).toMatchObject({ amountPaise: 1_500_000, openingPaise: 1_000_000, reference: 'NEFT 9', paidBy: 'manager name' });
+      const steel = (await project(house)).payments;
+      expect(steel).toEqual([expect.objectContaining({ amountPaise: 500_000, supplierId: id, method: 'bankTransfer' })]);
+
+      // The rest of the steel, then Balaji's cement; Other Traders' cement stays due.
+      await as('manager').post(`/suppliers/${id}/payments`, { ...pay, amountPaise: 380_000 }).expect(201);
+      expect((await project(house)).payments.map((p: { amountPaise: number }) => p.amountPaise)).toEqual([500_000, 100_000]);
+      const cement = (await as('admin').get('/godowns').expect(200)).body.items.find((g: { siteId: string }) => g.siteId === site.id);
+      expect(cement.payments.map((p: { amountPaise: number; supplierId: string | null }) => [p.amountPaise, p.supplierId])).toEqual([[100_000, null], [280_000, id]]);
+      const done = await as('manager').post(`/suppliers/${id}/payments`, { ...pay, amountPaise: 1 }).expect(409);
+      expect(done.body.message).toBe('Nothing is due to Balaji Cements.');
+      // Other Traders can still be paid on the item.
+      await as('manager').post(`/godowns/${site.id}/payments`, { itemId: item.id, amountPaise: 200_000, date: '2026-11-11', method: 'cash' }).expect(201);
+
+      const below = await as('manager').patch(`/suppliers/${id}`, { name: 'Balaji Cements', openingBalancePaise: 500_000 }).expect(409);
+      expect(below.body).toEqual({ code: 'BELOW_PAID', message: '₹10,000 of the opening balance is already paid.' });
+      // Renamed, their purchases typed with the old name stay theirs.
+      const renamed = (await as('admin').patch(`/suppliers/${id}`, { name: 'Balaji Cement Agencies', aliases: ['B.C.A'] }).expect(200)).body;
+      expect(renamed.suppliers.find((s: { id: string }) => s.id === id)).toMatchObject({ name: 'Balaji Cement Agencies', aliases: ['b.c.a', 'balaji cements'], phone: '98480 77777', openingBalancePaise: 1_000_000 });
+      expect((await list('admin')).payments.filter((p: { supplierId: string }) => p.supplierId === id)).toHaveLength(2);
+      await as('admin').post(`/suppliers/64b000000000000000000000/payments`, pay).expect(404);
+    });
+  });
+
   describe('labour', () => {
     /** Two houses on one site, both assigned to the incharge, plus a house on another site. */
     async function siteWithHouses() {

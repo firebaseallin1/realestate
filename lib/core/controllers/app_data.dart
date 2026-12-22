@@ -22,6 +22,7 @@ class AppData {
       if (role == UserRole.admin || role == UserRole.salesExecutive) LeadController.instance.load(),
       if (role == UserRole.admin || role == UserRole.salesExecutive) CustomerController.instance.load(),
       if (role != UserRole.salesExecutive) ConstructionController.instance.load(),
+      if (role == UserRole.admin || role == UserRole.siteManager) ConstructionController.instance.loadSuppliers(),
       if (role == UserRole.admin || role == UserRole.siteManager) UserController.instance.load(),
       if (role == UserRole.admin) SettingsController.instance.load(),
     ]);

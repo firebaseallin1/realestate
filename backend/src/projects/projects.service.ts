@@ -370,6 +370,8 @@ export class ProjectsService {
           date: row.date,
           method: row.method,
           reference: row.reference,
+          supplierId: row.supplierId?.toString() ?? null,
+          supplierPaymentId: row.supplierPaymentId?.toString() ?? null,
         })),
         // Stock taken from the site's godown: a cost here, paid for at the godown.
         issued: issues.filter(mine).map((row: StockIssueDocument) => ({

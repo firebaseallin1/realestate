@@ -6,6 +6,7 @@ import '../../models/construction.dart';
 import '../../models/godown.dart';
 import '../../models/labour.dart';
 import '../../models/site.dart';
+import '../../models/supplier.dart';
 import '../api/api_client.dart';
 import '../api/json.dart';
 import '../utils/date_text.dart';
@@ -47,6 +48,10 @@ class ConstructionController extends ChangeNotifier {
 
   /// The company's workers and contractors, attendance and wage payments.
   final LabourBooks labour = LabourBooks();
+
+  /// Material suppliers, and what was paid to them from Payments.
+  final List<Supplier> suppliers = [];
+  final List<SupplierPayment> supplierPayments = [];
   int _nextId = 1;
 
   String _id(String prefix) => '$prefix${_nextId++}';
@@ -86,6 +91,8 @@ class ConstructionController extends ChangeNotifier {
     _projects.clear();
     _godowns.clear();
     labour.clear();
+    suppliers.clear();
+    supplierPayments.clear();
     notifyListeners();
   }
 
@@ -631,6 +638,148 @@ class ConstructionController extends ChangeNotifier {
     notifyListeners();
   }
 
+  // Suppliers: kept on a list, with what each is owed worked out from the
+  // godown purchases and house materials typed with their name.
+
+  /// Fetches the suppliers; only Admins and Site Managers may.
+  Future<void> loadSuppliers() async {
+    final repository = _repository;
+    if (repository == null) return;
+    _keepSuppliers(await repository.fetchSuppliers());
+  }
+
+  void _keepSuppliers((List<Supplier>, List<SupplierPayment>) latest) {
+    final (list, payments) = latest;
+    suppliers
+      ..clear()
+      ..addAll(list);
+    supplierPayments
+      ..clear()
+      ..addAll(payments);
+    notifyListeners();
+  }
+
+  Supplier? supplierById(String id) => suppliers.where((s) => s.id == id).firstOrNull;
+
+  /// Everyone material was bought from: each supplier on the list, then the
+  /// names typed on purchases that are not on it.
+  List<SupplierAccount> get supplierAccounts => SupplierLedger.build(
+    suppliers: suppliers,
+    payments: supplierPayments,
+    godowns: godowns,
+    projects: projects,
+  );
+
+  Future<void> addSupplier(Supplier supplier) async {
+    final repository = _repository;
+    if (repository != null) return _keepSuppliers(await repository.addSupplier(supplier));
+    _checkSupplierNames(supplier);
+    suppliers
+      ..add(supplier.copyWith(aliases: _aliases(supplier)))
+      ..sort((a, b) => a.name.compareTo(b.name));
+    notifyListeners();
+  }
+
+  /// A renamed supplier keeps the purchases typed with the old name. The
+  /// opening balance cannot drop below what was paid towards it.
+  Future<void> updateSupplier(Supplier supplier) async {
+    final repository = _repository;
+    if (repository != null) return _keepSuppliers(await repository.updateSupplier(supplier));
+    final index = suppliers.indexWhere((s) => s.id == supplier.id);
+    if (index == -1) throw const ApiException('NOT_FOUND', 'This supplier no longer exists.');
+    _checkSupplierNames(supplier);
+    final before = suppliers[index];
+    final openingPaid = supplierPayments.where((p) => p.supplierId == supplier.id).fold(0.0, (sum, p) => sum + p.openingAmount);
+    if (supplier.openingBalance < openingPaid) {
+      throw ApiException('BELOW_PAID', '${MoneyText.full(openingPaid)} of the opening balance is already paid.');
+    }
+    final renamed = supplierKey(before.name) == supplierKey(supplier.name) ? const <String>[] : [supplierKey(before.name)];
+    suppliers[index] = supplier.copyWith(aliases: _aliases(supplier, also: renamed));
+    notifyListeners();
+  }
+
+  static List<String> _aliases(Supplier supplier, {List<String> also = const []}) => {
+    for (final alias in [...supplier.aliases, ...also])
+      if (supplierKey(alias).isNotEmpty && supplierKey(alias) != supplierKey(supplier.name)) supplierKey(alias),
+  }.toList();
+
+  void _checkSupplierNames(Supplier supplier) {
+    final mine = {supplierKey(supplier.name), ..._aliases(supplier)};
+    for (final other in suppliers.where((s) => s.id != supplier.id)) {
+      if (other.keys.any(mine.contains)) {
+        throw ApiException('DUPLICATE_SUPPLIER', '${other.name} already has this name.');
+      }
+    }
+  }
+
+  /// Pays a supplier: their opening balance first, then their oldest unpaid
+  /// purchases, each part recorded on that godown item or house material.
+  Future<void> paySupplier(SupplierPayment payment) async {
+    final repository = _repository;
+    if (repository != null) {
+      _keepSuppliers(await repository.paySupplier(payment));
+      // The godowns and houses it was recorded on changed too.
+      return load();
+    }
+    final account = supplierAccounts.where((a) => a.supplier?.id == payment.supplierId).firstOrNull;
+    if (account == null) throw const ApiException('NOT_FOUND', 'This supplier no longer exists.');
+    if (payment.amount > account.due) {
+      throw ApiException(
+        'MORE_THAN_DUE',
+        account.due == 0 ? 'Nothing is due to ${account.name}.' : 'More than the ${MoneyText.full(account.due)} due.',
+      );
+    }
+    var left = toPaise(payment.amount);
+    final opening = left < toPaise(account.openingDue) ? left : toPaise(account.openingDue);
+    left -= opening;
+    for (final item in account.payOrder) {
+      if (left == 0) break;
+      final amount = fromPaise(left < item.duePaise ? left : item.duePaise);
+      left -= toPaise(amount);
+      if (item.source == PurchaseSource.godown) {
+        godownOf(item.parentId)?.payments.add(
+          GodownPayment(
+            id: _id('gp'),
+            itemId: item.itemId,
+            amount: amount,
+            date: payment.date,
+            method: payment.method,
+            reference: payment.reference,
+            supplierId: payment.supplierId,
+            supplierPaymentId: payment.id,
+          ),
+        );
+      } else {
+        projectById(item.parentId)?.payments.add(
+          ExpensePayment(
+            id: _id('e'),
+            kind: ExpenseKind.material,
+            targetId: item.itemId,
+            amount: amount,
+            date: payment.date,
+            method: payment.method,
+            reference: payment.reference,
+            supplierId: payment.supplierId,
+            supplierPaymentId: payment.id,
+          ),
+        );
+      }
+    }
+    supplierPayments.add(
+      SupplierPayment(
+        id: payment.id,
+        supplierId: payment.supplierId,
+        amount: payment.amount,
+        openingAmount: fromPaise(opening),
+        date: payment.date,
+        method: payment.method,
+        reference: payment.reference,
+        paidBy: payment.paidBy,
+      ),
+    );
+    notifyListeners();
+  }
+
   /// Sample work on Kiran Varma's house (booking b3), assigned to the
   /// demo Site Incharge.
   void _seed() {
@@ -747,6 +896,11 @@ class ConstructionController extends ChangeNotifier {
         unit: 'loads',
         rate: 6500,
       ),
+    ]);
+
+    suppliers.addAll(const [
+      Supplier(id: 'sp1', name: 'Sri Sai Traders', phone: '9848055555', supplies: 'Cement', openingBalance: 25000),
+      Supplier(id: 'sp2', name: 'Vizag Steels Dealer', supplies: 'TMT steel', gstin: '37AAACV1234F1Z5'),
     ]);
 
     project.payments.addAll([

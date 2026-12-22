@@ -487,7 +487,12 @@ void main() {
   });
 
   testWidgets('Each role gets its own menu and workspace dashboard', (tester) async {
-    final expected = {'sales': MenuGroup.sales, 'manager': MenuGroup.construction, 'incharge': MenuGroup.siteWork};
+    // Site Managers also pay and keep suppliers, under Transactions and Masters.
+    final expected = {
+      'sales': [MenuGroup.sales],
+      'manager': [MenuGroup.transactions, MenuGroup.masters, MenuGroup.construction],
+      'incharge': [MenuGroup.siteWork],
+    };
 
     for (final size in [desktop, tablet, phone]) {
       for (final entry in expected.entries) {
@@ -502,7 +507,10 @@ void main() {
 
         // A tile per module, opening its page.
         final modules = DashboardSection.forRole(user.role);
-        expect(modules, entry.value.sections);
+        expect(modules, [
+          for (final group in entry.value) ...group.sections.where((s) => s.allows(user.role)),
+        ]);
+        expect(MenuGroup.forRole(user.role), entry.value);
         for (final section in modules) {
           expect(find.byKey(ValueKey('module-${section.name}')), findsOneWidget);
         }
@@ -511,10 +519,12 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('${modules.last.label} is coming soon'), findsOneWidget);
 
-        // Only the role's own group is in the menu.
+        // Only the role's own groups are in the menu.
         await _openSection(tester, modules.first);
         expect(find.text(modules.first.subtitle), findsOneWidget);
-        expect(find.byKey(const ValueKey('menu-group-masters')), findsNothing);
+        if (!entry.value.contains(MenuGroup.masters)) {
+          expect(find.byKey(const ValueKey('menu-group-masters')), findsNothing);
+        }
         expect(find.byKey(const ValueKey('menu-sites')), findsNothing);
         if (find.byType(Drawer).evaluate().isNotEmpty) {
           Navigator.of(tester.element(find.byType(Drawer))).pop();

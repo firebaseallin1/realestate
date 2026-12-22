@@ -18,6 +18,7 @@ import { LabourModule } from './labour/labour.module.js';
 import { LeadsModule } from './leads/leads.module.js';
 import { ProjectsModule } from './projects/projects.module.js';
 import { SitesModule } from './sites/sites.module.js';
+import { SuppliersModule } from './suppliers/suppliers.module.js';
 import { UsersModule } from './users/users.module.js';
 
 @Module({
@@ -43,6 +44,7 @@ import { UsersModule } from './users/users.module.js';
     BillsModule,
     GodownsModule,
     LabourModule,
+    SuppliersModule,
   ],
   providers: [
     // Every route needs a signed-in user unless it is marked @Public().
