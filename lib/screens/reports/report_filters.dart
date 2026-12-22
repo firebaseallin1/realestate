@@ -111,14 +111,15 @@ String monthLabel(DateTime month) =>
     DateText.shortDate(month).split(' ').skip(1).join(' ');
 
 /// ReportFilterBar picks a report's period, site and sales executive.
-/// Custom Range asks for the days; cancelling keeps the period as it was.
+/// A null [sites] or [people] leaves that filter out. Custom Range asks
+/// for the days; cancelling keeps the period as it was.
 class ReportFilterBar extends StatelessWidget {
   final ReportFilter filter;
   final ValueChanged<ReportFilter> onChanged;
 
   /// Sites as (id, name).
-  final List<(String, String)> sites;
-  final List<String> people;
+  final List<(String, String)>? sites;
+  final List<String>? people;
   final String personLabel;
   final DateTime today;
 
@@ -126,8 +127,8 @@ class ReportFilterBar extends StatelessWidget {
     super.key,
     required this.filter,
     required this.onChanged,
-    required this.sites,
-    required this.people,
+    this.sites,
+    this.people,
     required this.today,
     this.personLabel = 'Sales Executive',
   });
@@ -184,40 +185,42 @@ class ReportFilterBar extends StatelessWidget {
                 ),
               ),
             ),
-            box(
-              AppDropdown<String>(
-                key: const ValueKey('report-site'),
-                label: 'Site',
-                value: filter.siteId ?? _all,
-                items: [
-                  const AppDropdownOption(value: _all, title: 'All sites'),
-                  for (final (id, name) in sites)
-                    AppDropdownOption(value: id, title: name),
-                ],
-                onChanged: (id) => onChanged(
-                  filter.copyWith(
-                    siteId: () => id == null || id == _all ? null : id,
+            if (sites case final sites?)
+              box(
+                AppDropdown<String>(
+                  key: const ValueKey('report-site'),
+                  label: 'Site',
+                  value: filter.siteId ?? _all,
+                  items: [
+                    const AppDropdownOption(value: _all, title: 'All sites'),
+                    for (final (id, name) in sites)
+                      AppDropdownOption(value: id, title: name),
+                  ],
+                  onChanged: (id) => onChanged(
+                    filter.copyWith(
+                      siteId: () => id == null || id == _all ? null : id,
+                    ),
                   ),
                 ),
               ),
-            ),
-            box(
-              AppDropdown<String>(
-                key: const ValueKey('report-person'),
-                label: personLabel,
-                value: filter.person ?? _all,
-                items: [
-                  const AppDropdownOption(value: _all, title: 'Everyone'),
-                  for (final name in people)
-                    AppDropdownOption(value: name, title: name),
-                ],
-                onChanged: (name) => onChanged(
-                  filter.copyWith(
-                    person: () => name == null || name == _all ? null : name,
+            if (people case final people?)
+              box(
+                AppDropdown<String>(
+                  key: const ValueKey('report-person'),
+                  label: personLabel,
+                  value: filter.person ?? _all,
+                  items: [
+                    const AppDropdownOption(value: _all, title: 'Everyone'),
+                    for (final name in people)
+                      AppDropdownOption(value: name, title: name),
+                  ],
+                  onChanged: (name) => onChanged(
+                    filter.copyWith(
+                      person: () => name == null || name == _all ? null : name,
+                    ),
                   ),
                 ),
               ),
-            ),
           ],
         ),
         Row(

@@ -45,7 +45,9 @@ import '../leads/widgets/lead_widgets.dart';
 import '../payments/payments_section.dart';
 import '../payments/supplier_forms.dart';
 import '../payments/suppliers_section.dart';
+import '../reports/construction_cost_report_section.dart';
 import '../reports/leads_report_section.dart';
+import '../reports/payables_report_section.dart';
 import '../reports/sales_report_section.dart';
 import '../settings/settings_section.dart';
 import '../site_layout/site_layout_screen.dart';
@@ -718,6 +720,19 @@ class _DashboardScreenState extends State<DashboardScreen> {
           sites: _siteController,
           wide: wide,
           onOpenBooking: _openBooking,
+        );
+      case DashboardSection.constructionCostReport:
+        return ConstructionCostReportSection(
+          construction: _constructionController,
+          sites: _siteController,
+          wide: wide,
+          onOpenProject: (project) => _openProject(project, ConstructionTab.expenses),
+        );
+      case DashboardSection.payablesReport:
+        return PayablesReportSection(
+          construction: _constructionController,
+          wide: wide,
+          onOpenPayments: () => _changeSection(DashboardSection.payments),
         );
       case DashboardSection.leadsReport:
         return LeadsReportSection(leads: _leadController, sites: _siteController, wide: wide, onOpenLead: _openLead);

@@ -53,6 +53,8 @@ enum DashboardSection {
   locationReport('Location Report', 'Location-wise sales summary', Icons.summarize_outlined, MenuGroup.reports, _admin),
   salesReport('Sales & Collections', 'Bookings, money received and dues', Icons.point_of_sale_outlined, MenuGroup.reports, _admin),
   leadsReport('Leads & Conversion', 'Lead sources, follow-ups and wins', Icons.insights_outlined, MenuGroup.reports, _admin),
+  constructionCostReport('Construction Cost', 'What each house and site has cost', Icons.request_quote_outlined, MenuGroup.reports, _admin),
+  payablesReport('Payables', 'Dues and payments to workers and suppliers', Icons.account_balance_wallet_outlined, MenuGroup.reports, _admin),
 
   // Sales Executive
   customers('Customers', 'Buyers and their details', Icons.people_alt_outlined, MenuGroup.sales, _sales),
