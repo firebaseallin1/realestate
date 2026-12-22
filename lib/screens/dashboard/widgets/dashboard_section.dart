@@ -8,10 +8,10 @@ import '../../../models/app_user.dart';
 enum MenuGroup {
   transactions('Transactions', Icons.receipt_long_outlined),
   masters('Masters', Icons.inventory_2_outlined),
-  reports('Reports', Icons.assessment_outlined),
   sales('Sales', Icons.handshake_outlined),
   construction('Construction', Icons.engineering_outlined),
   siteWork('Site Work', Icons.construction_outlined),
+  reports('Reports', Icons.assessment_outlined),
   settings('Settings', Icons.settings_outlined);
 
   const MenuGroup(this.label, this.icon);
@@ -51,6 +51,8 @@ enum DashboardSection {
   suppliers('Suppliers', 'Material suppliers and opening balances', Icons.local_shipping_outlined, MenuGroup.masters, _manager),
   inventoryReport('Inventory Report', 'Site-wise unit inventory', Icons.table_chart_outlined, MenuGroup.reports, _admin),
   locationReport('Location Report', 'Location-wise sales summary', Icons.summarize_outlined, MenuGroup.reports, _admin),
+  salesReport('Sales & Collections', 'Bookings, money received and dues', Icons.point_of_sale_outlined, MenuGroup.reports, _admin),
+  leadsReport('Leads & Conversion', 'Lead sources, follow-ups and wins', Icons.insights_outlined, MenuGroup.reports, _admin),
 
   // Sales Executive
   customers('Customers', 'Buyers and their details', Icons.people_alt_outlined, MenuGroup.sales, _sales),

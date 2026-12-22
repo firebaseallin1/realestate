@@ -45,6 +45,8 @@ import '../leads/widgets/lead_widgets.dart';
 import '../payments/payments_section.dart';
 import '../payments/supplier_forms.dart';
 import '../payments/suppliers_section.dart';
+import '../reports/leads_report_section.dart';
+import '../reports/sales_report_section.dart';
 import '../settings/settings_section.dart';
 import '../site_layout/site_layout_screen.dart';
 import 'sections/coming_soon_section.dart';
@@ -710,6 +712,15 @@ class _DashboardScreenState extends State<DashboardScreen> {
         return InventoryReportSection(controller: _siteController, wide: wide);
       case DashboardSection.locationReport:
         return LocationReportSection(controller: _siteController, onOpenLocation: _openLocation);
+      case DashboardSection.salesReport:
+        return SalesReportSection(
+          bookings: _bookingController,
+          sites: _siteController,
+          wide: wide,
+          onOpenBooking: _openBooking,
+        );
+      case DashboardSection.leadsReport:
+        return LeadsReportSection(leads: _leadController, sites: _siteController, wide: wide, onOpenLead: _openLead);
       case DashboardSection.bookingApproval:
         return BookingApprovalSection(
           controller: _bookingController,

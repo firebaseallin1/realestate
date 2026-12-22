@@ -272,18 +272,18 @@ void main() {
     expect(find.text('City'), findsOneWidget);
   });
 
-  testWidgets('Admin menu lists Dashboard, then Transactions, Masters and Reports', (tester) async {
+  testWidgets('Admin menu lists Dashboard, then Transactions and Masters, with Reports before Settings', (tester) async {
     await _pumpDashboard(tester, desktop);
 
     // Admin sees every group; its own three start open.
     expect(MenuGroup.forRole(UserRole.admin), MenuGroup.values);
     for (final group in [MenuGroup.sales, MenuGroup.construction, MenuGroup.siteWork]) {
-      expect(find.text(group.label), findsOneWidget);
+      expect(find.text(group.label, skipOffstage: false), findsOneWidget);
     }
     for (final group in [MenuGroup.transactions, MenuGroup.masters, MenuGroup.reports]) {
-      expect(find.text(group.label), findsOneWidget);
+      expect(find.text(group.label, skipOffstage: false), findsOneWidget);
       for (final section in group.sections) {
-        expect(find.byKey(ValueKey('menu-${section.name}')), findsOneWidget);
+        expect(find.byKey(ValueKey('menu-${section.name}'), skipOffstage: false), findsOneWidget);
       }
     }
     expect(find.byKey(const ValueKey('menu-overview')), findsOneWidget);
@@ -297,6 +297,8 @@ void main() {
   testWidgets('Groups expand and collapse in the sidebar', (tester) async {
     await _pumpDashboard(tester, desktop);
 
+    await tester.ensureVisible(find.byKey(const ValueKey('menu-group-reports')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('menu-group-reports')));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('menu-inventoryReport')), findsNothing);

@@ -37,10 +37,15 @@ class SideMenu extends StatefulWidget {
 
 class _SideMenuState extends State<SideMenu> {
   /// Groups start open so every page is one tap away. With more than three
-  /// (the Admin, who sees every team's pages) only the first three and the
-  /// one holding the open page start open, to keep the menu short.
+  /// (the Admin, who sees every team's pages) only its own Transactions,
+  /// Masters and Reports and the one holding the open page start open.
   late final Set<MenuGroup> _expanded = {
-    ...MenuGroup.forRole(widget.role).take(3),
+    // Admin's own groups start open; other roles see few enough to open all.
+    ...MenuGroup.forRole(widget.role).where(
+      (g) =>
+          widget.role != UserRole.admin ||
+          const {MenuGroup.transactions, MenuGroup.masters, MenuGroup.reports}.contains(g),
+    ),
     ?widget.section.group,
   };
 
