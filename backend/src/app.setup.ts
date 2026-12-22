@@ -10,15 +10,15 @@ const localhostOrigin = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;
 /** Shared by the running server and the tests, so both behave the same. */
 export function configureApp(app: INestApplication): void {
   const config = app.get<ConfigService<Env, true>>(ConfigService);
-  const isProduction = config.get('NODE_ENV', { infer: true }) === 'production';
   const allowedOrigins = config.get('CORS_ORIGINS', { infer: true });
 
   app.use(helmet());
   app.enableCors({
     origin: (origin: string | undefined, callback: (error: Error | null, allow?: boolean) => void) => {
-      // Mobile apps send no origin. Tokens travel in headers, not cookies.
-      const allowed =
-        !origin || allowedOrigins.includes(origin) || (!isProduction && localhostOrigin.test(origin));
+      // Mobile apps send no origin. Localhost is allowed even in production so
+      // developers can run the web app against the live API on any port; this
+      // is safe because tokens travel in headers, not cookies.
+      const allowed = !origin || allowedOrigins.includes(origin) || localhostOrigin.test(origin);
       callback(null, allowed);
     },
   });

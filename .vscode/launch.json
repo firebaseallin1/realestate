@@ -1,0 +1,29 @@
+{
+  // Chrome must run on port 5000: the Render backend's CORS_ORIGINS only
+  // allows http://localhost:5000 (plus the GitHub Pages site).
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Chrome (Render backend)",
+      "request": "launch",
+      "type": "dart",
+      "program": "lib/main.dart",
+      "deviceId": "chrome",
+      "args": ["--web-port", "5000"]
+    },
+    {
+      "name": "Chrome (local backend)",
+      "request": "launch",
+      "type": "dart",
+      "program": "lib/main.dart",
+      "deviceId": "chrome",
+      "args": ["--web-port", "5000", "--dart-define=USE_LOCAL_API=true"]
+    },
+    {
+      "name": "Device (Render backend)",
+      "request": "launch",
+      "type": "dart",
+      "program": "lib/main.dart"
+    }
+  ]
+}
