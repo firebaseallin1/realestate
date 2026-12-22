@@ -582,7 +582,7 @@ describe('Sites, bookings and construction', () => {
       const stage = (await project(id)).stages[0].id;
       const update = { status: 'inProgress', progress: 10 };
       await as('other').patch(`/projects/${id}/stages/${stage}`, update).expect(403);
-      await as('other').post(`/projects/${id}/workers`, { name: 'X', trade: 'mason', dailyWagePaise: 100 }).expect(403);
+      await as('other').post(`/projects/${id}/daily-work`, { date: '2026-10-20', stageId: stage, description: 'x' }).expect(403);
       await as('incharge').patch(`/projects/${id}/stages/${stage}`, update).expect(200);
     });
 
@@ -607,39 +607,18 @@ describe('Sites, bookings and construction', () => {
       expect(await set('inProgress', 100)).toBe(99);
     });
 
-    it('work updates start the stage and earn wages; wages cannot be overpaid', async () => {
+    it('work updates start the stage; wages are not paid on the house', async () => {
       const id = await newProject();
-      const added = (await as('incharge').post(`/projects/${id}/workers`, { name: 'Raju', trade: 'mason', dailyWagePaise: 90_000 }).expect(201)).body;
-      const worker = added.workers[0].id;
-      const stage = added.stages[3].id;
-
-      const work = { date: '2026-10-20', stageId: stage, description: 'Shuttering', workerIds: [worker] };
+      const stage = (await project(id)).stages[3].id;
+      const work = { date: '2026-10-20', stageId: stage, description: 'Shuttering' };
       const updated = (await as('incharge').post(`/projects/${id}/daily-work`, work).expect(201)).body;
       expect(updated.stages[3]).toMatchObject({ status: 'inProgress', progress: 5 });
-      expect(updated.dailyWork[0]).toMatchObject({ updatedBy: 'incharge name', workerIds: [worker] });
-      await as('incharge').post(`/projects/${id}/daily-work`, { ...work, date: '2026-10-21' }).expect(201);
+      expect(updated.dailyWork[0]).toMatchObject({ updatedBy: 'incharge name', description: 'Shuttering' });
+      expect(updated.labour).toEqual([]);
+      await as('incharge').post(`/projects/${id}/daily-work`, { ...work, description: '' }).expect(400);
 
-      const payment = { kind: 'worker', targetId: worker, amountPaise: 180_001, date: '2026-10-22', method: 'cash' };
-      const over = await as('incharge').post(`/projects/${id}/expense-payments`, payment).expect(409);
-      expect(over.body).toEqual({ code: 'MORE_THAN_DUE', message: 'More than the ₹1,800 due.' });
-      await as('incharge').post(`/projects/${id}/expense-payments`, { ...payment, amountPaise: 180_000 }).expect(201);
-      await as('incharge').post(`/projects/${id}/expense-payments`, { ...payment, amountPaise: 1 }).expect(409);
-    });
-
-    it('rejects workers from another house, and empty attendance', async () => {
-      const first = await newProject();
-      const site = await newSite({ name: 'Second' });
-      const secondBooking = (await as('sales').post('/bookings', withHouse(site.id, '1')).expect(201)).body;
-      await as('admin').post(`/bookings/${secondBooking.id}/approve`).expect(200);
-      const foreign = (await as('admin').post(`/projects/${secondBooking.id}/workers`, { name: 'Far', trade: 'helper', dailyWagePaise: 100 }).expect(201)).body.workers[0].id;
-
-      const stage = (await project(first)).stages[0].id;
-      const work = { date: '2026-10-20', stageId: stage, description: 'x', workerIds: [foreign] };
-      expect((await as('admin').post(`/projects/${first}/daily-work`, work).expect(409)).body.code).toBe('UNKNOWN_WORKER');
-      await as('admin').post(`/projects/${first}/daily-work`, { ...work, workerIds: [] }).expect(400);
-
-      const pay = { kind: 'worker', targetId: foreign, amountPaise: 1, date: '2026-10-22', method: 'cash' };
-      await as('admin').post(`/projects/${first}/expense-payments`, pay).expect(404);
+      const pay = { kind: 'worker', targetId: stage, amountPaise: 1, date: '2026-10-22', method: 'cash' };
+      await as('admin').post(`/projects/${id}/expense-payments`, pay).expect(400);
     });
 
     it('calculates material amounts itself, to the paisa', async () => {
@@ -862,6 +841,172 @@ describe('Sites, bookings and construction', () => {
       expect((await as('manager').post(`/godowns/${siteId}/bills`, bill).expect(409)).body.code).toBe('DUPLICATE_BILL');
       await as('manager').post(`/godowns/${siteId}/bills`, { ...bill, allowDuplicate: true }).expect(201);
       await as('manager').post('/godowns/64b000000000000000000000/purchases', cement).expect(404);
+    });
+  });
+
+  describe('labour', () => {
+    /** Two houses on one site, both assigned to the incharge, plus a house on another site. */
+    async function siteWithHouses() {
+      const site = await newSite();
+      const houses: string[] = [];
+      for (const number of ['1', '2']) {
+        const booking = (await as('sales').post('/bookings', withHouse(site.id, number)).expect(201)).body;
+        await as('admin').post(`/bookings/${booking.id}/approve`).expect(200);
+        await as('manager').patch(`/projects/${booking.id}/incharge`, { inchargeId: ids.incharge }).expect(200);
+        houses.push(booking.id as string);
+      }
+      return { siteId: site.id as string, houses, elsewhere: await newProject() };
+    }
+
+    const raju = { name: 'Raju', trade: 'mason', dailyWagePaise: 90_000, phone: '90000 12345' };
+    const books = async (who = 'admin') => (await as(who).get('/labour').expect(200)).body;
+
+    /** Raju, Lakshmi and the Ganesh crew on the books: their ids. */
+    async function people() {
+      await as('manager').post('/labour/workers', raju).expect(201);
+      await as('manager').post('/labour/workers', { name: 'Lakshmi', trade: 'helper', dailyWagePaise: 60_000 }).expect(201);
+      const body = (await as('manager').post('/labour/contractors', { name: 'Ganesh Centering', work: 'Centering' }).expect(201)).body;
+      const worker = (name: string) => body.workers.find((w: { name: string }) => w.name === name).id as string;
+      return { raju: worker('Raju'), lakshmi: worker('Lakshmi'), ganesh: body.contractors[0].id as string };
+    }
+
+    it('managers keep the workers and contractors; incharges only see them', async () => {
+      await people();
+      await as('incharge').post('/labour/workers', raju).expect(403);
+      await as('incharge').post('/labour/contractors', { name: 'X' }).expect(403);
+      await as('sales').get('/labour').expect(403);
+      const seen = await books('incharge');
+      expect(seen.workers.map((w: { name: string }) => w.name)).toEqual(['Lakshmi', 'Raju']);
+      expect(seen.contractors[0]).toMatchObject({ name: 'Ganesh Centering', work: 'Centering', active: true });
+      expect(seen.payments).toEqual([]);
+      await as('manager').post('/labour/workers', { ...raju, dailyWagePaise: 0 }).expect(400);
+    });
+
+    it('marks a site day: workers at their day amount, a crew at its amount, shared by the houses', async () => {
+      const { siteId, houses } = await siteWithHouses();
+      const { raju: rajuId, lakshmi, ganesh } = await people();
+      const sheet = {
+        siteId,
+        date: '2026-11-02',
+        bookingIds: houses,
+        workerIds: [rajuId, lakshmi],
+        crews: [{ contractorId: ganesh, members: 6, amountPaise: 480_001 }],
+        note: 'Slab day',
+      };
+      const { body } = await as('incharge').post('/labour/attendance', sheet).expect(201);
+      expect(body.labour.attendance[0]).toMatchObject({
+        siteName: 'Green Meadows',
+        totalPaise: 630_001,
+        markedBy: 'incharge name',
+        crews: [{ contractorId: ganesh, name: 'Ganesh Centering', members: 6, amountPaise: 480_001 }],
+      });
+      expect(body.labour.attendance[0].houses.map((h: { plotNumber: string }) => h.plotNumber)).toEqual(['1', '2']);
+      // The odd paisa goes to the first house.
+      expect(body.projects.map((p: { labour: { sharePaise: number }[] }) => p.labour[0].sharePaise)).toEqual([315_001, 315_000]);
+      expect((await project(houses[1])).labour[0]).toMatchObject({ workers: ['Raju', 'Lakshmi'], houses: 2, totalPaise: 630_001 });
+
+      // A new day amount counts from the next day marked; this one keeps 900.
+      await as('manager').patch(`/labour/workers/${rajuId}`, { ...raju, dailyWagePaise: 100_000 }).expect(200);
+      const changed = (await as('incharge').put(`/labour/attendance/${body.labour.attendance[0].id}`, { ...sheet, bookingIds: [houses[0]] }).expect(200)).body;
+      expect(changed.labour.attendance[0].workers[0]).toMatchObject({ name: 'Raju', wagePaise: 90_000 });
+      // Both houses come back: the one that lost its share too.
+      expect(changed.projects.map((p: { labour: unknown[] }) => p.labour.length)).toEqual([1, 0]);
+      expect((await project(houses[0])).labour[0].sharePaise).toBe(630_001);
+    });
+
+    it('a worker is present at one place a day; houses must be on the site and the incharge\'s own', async () => {
+      const { siteId, houses, elsewhere } = await siteWithHouses();
+      const { raju: rajuId, ganesh } = await people();
+      const sheet = { siteId, date: '2026-11-02', bookingIds: [houses[0]], workerIds: [rajuId], crews: [] };
+      await as('incharge').post('/labour/attendance', sheet).expect(201);
+
+      const busy = await as('admin').post('/labour/attendance', { ...sheet, bookingIds: [houses[1]] }).expect(409);
+      expect(busy.body).toEqual({ code: 'WORKER_BUSY', message: 'Raju is already marked present at Green Meadows on this day.' });
+      await as('admin').post('/labour/attendance', { ...sheet, date: '2026-11-03', bookingIds: [houses[1]] }).expect(201);
+      // A contractor can send crews to two places.
+      const crew = { ...sheet, workerIds: [], crews: [{ contractorId: ganesh, members: 2, amountPaise: 100 }] };
+      await as('admin').post('/labour/attendance', crew).expect(201);
+      await as('admin').post('/labour/attendance', { ...crew, bookingIds: [houses[1]] }).expect(201);
+
+      expect((await as('admin').post('/labour/attendance', { ...sheet, date: '2026-11-04', bookingIds: [elsewhere] }).expect(409)).body.code).toBe('OTHER_SITE');
+      await as('admin').post('/labour/attendance', { ...sheet, date: '2026-11-04', workerIds: [] }).expect(400);
+      await as('admin').post('/labour/attendance', { ...sheet, date: '2026-11-04', bookingIds: [] }).expect(400);
+      await as('other').post('/labour/attendance', { ...sheet, date: '2026-11-04' }).expect(403);
+      await as('sales').post('/labour/attendance', { ...sheet, date: '2026-11-04' }).expect(403);
+
+      await as('manager').patch(`/labour/workers/${rajuId}`, { ...raju, active: false }).expect(200);
+      const gone = await as('admin').post('/labour/attendance', { ...sheet, date: '2026-11-05' }).expect(409);
+      expect(gone.body.code).toBe('UNKNOWN_WORKER');
+
+      // The other incharge sees no sheets of a site they do not build on.
+      expect((await books('other')).attendance).toEqual([]);
+      expect((await books('incharge')).attendance).toHaveLength(4);
+    });
+
+    it('pays up to what attendance earned, and keeps sheets from going below what is paid', async () => {
+      const { siteId, houses } = await siteWithHouses();
+      const { raju: rajuId, ganesh } = await people();
+      const sheet = {
+        siteId,
+        date: '2026-11-02',
+        bookingIds: houses,
+        workerIds: [rajuId],
+        crews: [{ contractorId: ganesh, members: 4, amountPaise: 320_000 }],
+      };
+      const sheetId = (await as('incharge').post('/labour/attendance', sheet).expect(201)).body.labour.attendance[0].id;
+
+      const pay = { kind: 'worker', targetId: rajuId, amountPaise: 90_001, date: '2026-11-03', method: 'cash' };
+      expect((await as('manager').post('/labour/payments', pay).expect(409)).body).toEqual({ code: 'MORE_THAN_DUE', message: 'More than the ₹900 due.' });
+      await as('incharge').post('/labour/payments', { ...pay, amountPaise: 1 }).expect(403);
+      const paid = (await as('manager').post('/labour/payments', { ...pay, amountPaise: 90_000 }).expect(201)).body;
+      expect(paid.payments[0]).toMatchObject({ kind: 'worker', targetId: rajuId, amountPaise: 90_000 });
+      await as('manager').post('/labour/payments', { kind: 'contractor', targetId: ganesh, amountPaise: 320_000, date: '2026-11-03', method: 'upi' }).expect(201);
+      await as('manager').post('/labour/payments', { kind: 'contractor', targetId: rajuId, amountPaise: 1, date: '2026-11-03', method: 'upi' }).expect(404);
+
+      const dropped = await as('incharge').put(`/labour/attendance/${sheetId}`, { ...sheet, workerIds: [] }).expect(409);
+      expect(dropped.body).toEqual({ code: 'BELOW_PAID', message: '₹900 is already paid to Raju.' });
+      expect((await as('admin').delete(`/labour/attendance/${sheetId}`).expect(409)).body.code).toBe('BELOW_PAID');
+
+      // Without payments, a sheet can be removed and the houses lose its cost.
+      const other = (await as('incharge').post('/labour/attendance', { ...sheet, date: '2026-11-05', crews: [] }).expect(201)).body;
+      const otherId = other.labour.attendance.find((s: { date: string }) => s.date === '2026-11-05').id;
+      const removed = (await as('incharge').delete(`/labour/attendance/${otherId}`).expect(200)).body;
+      expect(removed.projects.map((p: { labour: unknown[] }) => p.labour.length)).toEqual([1, 1]);
+    });
+
+    it('moves the old per-house workers, attendance and wage payments onto the books', async () => {
+      const id = await newProject();
+      const house = await project(id);
+      const db = app.get<Connection>(getConnectionToken());
+      const projectId = (await db.collection('projects').findOne({ bookingId: new Types.ObjectId(id) }))!._id;
+      const [a, b] = [new Types.ObjectId(), new Types.ObjectId()];
+      await db.collection('labourWorkers').insertOne({ name: 'Raju', trade: 'mason', dailyWagePaise: 100_000, phone: '9000012345', active: true });
+      await db.collection('workers').insertMany([
+        { _id: a, projectId, name: ' raju ', trade: 'mason', dailyWagePaise: 90_000, phone: '90000-12345', migratedTo: null },
+        { _id: b, projectId, name: 'Srinu', trade: 'barBender', dailyWagePaise: 80_000, phone: '', migratedTo: null },
+      ]);
+      const day = { projectId, stageId: new Types.ObjectId(house.stages[0].id), description: 'Footings', updatedById: new Types.ObjectId(ids.incharge), updatedByName: 'incharge name' };
+      await db.collection('dailyWork').insertMany([
+        { ...day, date: '2026-10-20', workerIds: [a, b] },
+        { ...day, date: '2026-10-21', workerIds: [a] },
+      ]);
+      await db.collection('expensePayments').insertOne({ projectId, kind: 'worker', targetId: a, amountPaise: 90_000, date: '2026-10-21', method: 'cash', reference: '', createdBy: new Types.ObjectId(ids.incharge) });
+
+      const { LabourService } = await import('../src/labour/labour.service.js');
+      await app.get(LabourService).moveLegacyLabour();
+      await app.get(LabourService).moveLegacyLabour(); // Nothing happens twice.
+
+      const after = await books();
+      expect(after.workers.map((w: { name: string }) => w.name)).toEqual(['Raju', 'Srinu']);
+      const rajuId = after.workers[0].id;
+      expect(after.attendance).toHaveLength(2);
+      // Days keep the old house's day amount.
+      expect(after.attendance.find((s: { date: string }) => s.date === '2026-10-20').totalPaise).toBe(170_000);
+      expect(after.payments).toEqual([expect.objectContaining({ kind: 'worker', targetId: rajuId, amountPaise: 90_000 })]);
+      expect(await db.collection('expensePayments').countDocuments({ kind: 'worker' })).toBe(0);
+      const moved = await project(id);
+      expect(moved.labour.map((l: { sharePaise: number }) => l.sharePaise)).toEqual([170_000, 90_000]);
+      expect(moved.payments).toEqual([]);
     });
   });
 

@@ -248,10 +248,10 @@ void main() {
       await _table(tester, 'daily-work');
       expect(find.byKey(const ValueKey('daily-row-d1')), findsOneWidget);
 
-      // Workers: no pay button; payments are a separate process.
-      await _tap(tester, find.byKey(const ValueKey('tab-workers')));
-      await _table(tester, 'workers');
-      expect(find.byKey(const ValueKey('worker-row-w1')), findsOneWidget);
+      // Labour: the house's share of each day; no pay button here.
+      await _tap(tester, find.byKey(const ValueKey('tab-labour')));
+      await _table(tester, 'labour');
+      expect(find.byKey(const ValueKey('labour-row-a1')), findsOneWidget);
       expect(find.text('Pay Wages'), findsNothing);
 
       // Materials: edit from the row.

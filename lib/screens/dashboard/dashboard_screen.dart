@@ -32,7 +32,9 @@ import '../booking/sections/property_booking_section.dart';
 import '../booking/widgets/booking_form.dart';
 import '../construction/construction_screen.dart';
 import '../construction/sections/construction_projects_section.dart';
+import '../construction/sections/attendance_section.dart';
 import '../construction/sections/godown_section.dart';
+import '../construction/sections/labour_section.dart';
 import '../leads/lead_detail_screen.dart';
 import '../leads/leads_section.dart';
 import '../leads/widgets/lead_form.dart';
@@ -620,7 +622,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
       case DashboardSection.siteAssignment:
       case DashboardSection.progressMonitoring:
       case DashboardSection.dailyConstruction:
-      case DashboardSection.labor:
       case DashboardSection.materials:
         return ConstructionProjectsSection(
           controller: _constructionController,
@@ -631,6 +632,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
           onOpenProject: _openProject,
           onAssign: _assignIncharge,
         );
+      case DashboardSection.attendance:
+      case DashboardSection.labor:
+        return AttendanceSection(controller: _constructionController, user: user, wide: wide);
+      case DashboardSection.labourBooks:
+        return LabourSection(controller: _constructionController, wide: wide);
       case DashboardSection.godownStock:
         return GodownSection(controller: _constructionController, user: user, wide: wide);
       case DashboardSection.appSettings:

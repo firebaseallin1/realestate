@@ -8,6 +8,7 @@ import 'package:real_estate/core/repositories/local_user_repository.dart';
 import 'package:real_estate/models/app_user.dart';
 import 'package:real_estate/models/booking.dart';
 import 'package:real_estate/models/construction.dart';
+import 'package:real_estate/models/labour.dart';
 import 'package:real_estate/screens/construction/construction_screen.dart';
 import 'package:real_estate/screens/dashboard/dashboard_screen.dart';
 
@@ -83,7 +84,7 @@ void main() {
   const desktop = Size(1440, 1000);
 
   group('ConstructionController', () {
-    test('Sample house has stages, attendance-based wages and material bills', () {
+    test('Sample house has stages, a share of site attendance and material bills', () {
       final c = _controllers().construction;
       final project = c.projectById('b3')!;
 
@@ -92,14 +93,19 @@ void main() {
       expect(project.currentStage!.name, 'Walls & Brickwork');
       expect(project.budget, 4000000);
 
-      // Raju worked 3 days at ₹900 and was paid ₹1,800.
-      expect(project.daysWorked('w1'), 3);
-      expect(project.wagesEarned('w1'), 2700);
-      expect(project.wagesDue('w1'), 900);
+      // Raju worked 3 days at ₹900 and was paid ₹1,800, from the labour books.
+      expect(c.labour.daysWorked('w1'), 3);
+      expect(c.labour.earned(LabourKind.worker, 'w1'), 2700);
+      expect(c.labour.due(LabourKind.worker, 'w1'), 900);
+      // The house carries every sheet: 2,400 + 3,200 + 4,800 crew + 1,500.
+      expect(project.labourCost, 2400 + 3200 + 4800 + 1500);
+      expect(project.manDays, 3 + 4 + 6 + 2);
 
       expect(project.materialCost, 76000 + 155000 + 160000 + 65000);
       expect(project.materialDue('m2'), 55000);
-      expect(project.totalDue, project.totalCost - project.totalPaid);
+      // Only material bills are due on the house; labour and godown are paid elsewhere.
+      expect(project.totalDue, project.materialCost - project.materialPaidTotal);
+      expect(project.totalCost, project.materialCost + project.labourCost);
     });
 
     test('Approved With Construction bookings open projects; incharges see only theirs', () {
@@ -124,7 +130,7 @@ void main() {
 
       s.construction.addDailyWork(
         'b3',
-        DailyWork(id: 'x', date: DateTime(2026, 10, 25), stageId: slab.id, description: 'Shuttering', workerIds: const ['w4'], updatedBy: 'T'),
+        DailyWork(id: 'x', date: DateTime(2026, 10, 25), stageId: slab.id, description: 'Shuttering', updatedBy: 'T'),
       );
       expect(slab.status, StageStatus.inProgress);
 
@@ -151,22 +157,19 @@ void main() {
       expect(find.byType(ConstructionScreen), findsOneWidget);
       expect(find.byKey(const ValueKey('daily-d3')), findsOneWidget);
 
-      // Daily work update with attendance.
+      // Daily work update: stage and work done; attendance is marked by site.
       await _tap(tester, find.byKey(const ValueKey('construction-action')));
       await _tap(tester, find.byKey(const ValueKey('daily-submit')));
       expect(find.text('Please describe the work done.'), findsOneWidget);
-      expect(find.text('Select the workers present.'), findsOneWidget);
       await _type(tester, 'daily-description', 'Lintel concrete poured');
-      await _tap(tester, find.byKey(const ValueKey('daily-worker-w4')));
       await _tap(tester, find.byKey(const ValueKey('daily-submit')));
       final project = s.construction.projectById('b3')!;
       expect(project.dailyWork.length, 4);
-      expect(project.wagesEarned('w4'), 1600);
       await _clearSnackBar(tester);
 
-      // Payments are a separate process: no pay buttons here.
-      await _tap(tester, find.byKey(const ValueKey('tab-workers')));
-      expect(find.byKey(const ValueKey('worker-w1')), findsOneWidget);
+      // The house's share of each attendance day; wages are not paid here.
+      await _tap(tester, find.byKey(const ValueKey('tab-labour')));
+      expect(find.byKey(const ValueKey('labour-a2')), findsOneWidget);
       expect(find.text('Pay Wages'), findsNothing);
 
       // New material; the same material again adds to it at the new rate.

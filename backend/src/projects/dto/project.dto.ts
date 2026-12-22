@@ -18,7 +18,7 @@ import {
 } from 'class-validator';
 import { PAYMENT_METHODS } from '../../bookings/booking.schema.js';
 import { IsDay, trim } from '../../common/validators.js';
-import { EXPENSE_KINDS, STAGE_STATUSES, WORKER_TRADES } from '../project.schema.js';
+import { STAGE_STATUSES } from '../project.schema.js';
 
 export class AssignInchargeDto {
   /** Null removes the Site Incharge. */
@@ -43,27 +43,6 @@ export class UpdateStageDto {
   note?: string;
 }
 
-export class AddWorkerDto {
-  @Transform(trim)
-  @IsString()
-  @IsNotEmpty({ message: "Please enter the worker's name." })
-  @MaxLength(100)
-  name: string;
-
-  @IsIn(WORKER_TRADES)
-  trade: string;
-
-  @IsInt()
-  @Min(1, { message: 'Enter the daily wage.' })
-  dailyWagePaise: number;
-
-  @IsOptional()
-  @Transform(trim)
-  @IsString()
-  @MaxLength(30)
-  phone?: string;
-}
-
 export class AddDailyWorkDto {
   @IsDay()
   date: string;
@@ -76,11 +55,6 @@ export class AddDailyWorkDto {
   @IsNotEmpty({ message: 'Please describe the work done.' })
   @MaxLength(1000)
   description: string;
-
-  @IsArray()
-  @ArrayMinSize(1, { message: 'Select the workers present.' })
-  @IsMongoId({ each: true })
-  workerIds: string[];
 }
 
 export class SaveMaterialDto {
@@ -168,8 +142,9 @@ export class AddMaterialBillDto {
   items: BillItemDto[];
 }
 
+/** Pays a material. Wages are paid from the labour books. */
 export class AddExpensePaymentDto {
-  @IsIn(EXPENSE_KINDS)
+  @IsIn(['material'], { message: 'Pay wages from Workers & Contractors.' })
   kind: string;
 
   @IsMongoId()

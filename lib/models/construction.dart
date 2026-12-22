@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../core/api/json.dart';
 import 'booking.dart';
 import 'godown.dart';
+import 'labour.dart';
 import 'site.dart';
 
 /// StageStatus is where one construction stage stands.
@@ -73,40 +74,13 @@ enum WorkerTrade {
   final String label;
 }
 
-/// Worker on a construction project, paid a daily wage.
-class Worker {
-  final String id;
-  final String name;
-  final WorkerTrade trade;
-  final double dailyWage;
-  final String phone;
-
-  const Worker({required this.id, required this.name, required this.trade, required this.dailyWage, this.phone = ''});
-
-  factory Worker.fromJson(Map<String, dynamic> json) => Worker(
-    id: json['id'] as String,
-    name: json['name'] as String,
-    trade: WorkerTrade.values.byName(json['trade'] as String),
-    dailyWage: fromPaise(json['dailyWagePaise'] as num),
-    phone: json['phone'] as String? ?? '',
-  );
-
-  Map<String, dynamic> toJson() => {
-    'name': name,
-    'trade': trade.name,
-    'dailyWagePaise': toPaise(dailyWage),
-    'phone': phone,
-  };
-}
-
-/// DailyWork is one day's update: the stage worked on, what was done and
-/// which workers were present (their attendance, which earns wages).
+/// DailyWork is one day's update: the stage worked on and what was done.
+/// Who was present is marked on the site's attendance.
 class DailyWork {
   final String id;
   final DateTime date;
   final String stageId;
   final String description;
-  final List<String> workerIds;
   final String updatedBy;
 
   const DailyWork({
@@ -114,7 +88,6 @@ class DailyWork {
     required this.date,
     required this.stageId,
     required this.description,
-    required this.workerIds,
     required this.updatedBy,
   });
 
@@ -123,7 +96,6 @@ class DailyWork {
     date: dayFromJson(json['date'] as String),
     stageId: json['stageId'] as String,
     description: json['description'] as String,
-    workerIds: List<String>.from(json['workerIds'] as List<dynamic>),
     updatedBy: json['updatedBy'] as String,
   );
 
@@ -132,7 +104,6 @@ class DailyWork {
     'date': dayToJson(date),
     'stageId': stageId,
     'description': description,
-    'workerIds': workerIds,
   };
 }
 
@@ -301,9 +272,8 @@ class MaterialBill {
   );
 }
 
-/// What a construction expense pays for.
+/// What a construction expense pays for. Wages are paid from the labour books.
 enum ExpenseKind {
-  worker('Worker Payment', Icons.engineering_outlined),
   material('Material Payment', Icons.inventory_2_outlined);
 
   const ExpenseKind(this.label, this.icon);
@@ -312,8 +282,8 @@ enum ExpenseKind {
   final IconData icon;
 }
 
-/// ExpensePayment is money paid out: wages to a worker or a material bill.
-/// [targetId] is the worker's or the material entry's id.
+/// ExpensePayment is money paid out for a material bill. [targetId] is the
+/// material entry's id.
 class ExpensePayment {
   final String id;
   final ExpenseKind kind;
@@ -354,17 +324,20 @@ class ExpensePayment {
 }
 
 /// ConstructionProject is the house being built for one With Construction
-/// booking: its stages, daily updates, workers, materials and expenses.
+/// booking: its stages, daily updates, labour, materials and expenses.
 class ConstructionProject {
   /// The latest copy of the booking (it changes as payments come in).
   Booking booking;
   String? inchargeId;
   final List<ConstructionStage> stages;
-  final List<Worker> workers = [];
   final List<DailyWork> dailyWork = [];
   final List<MaterialEntry> materials = [];
   final List<MaterialBill> bills = [];
   final List<ExpensePayment> payments = [];
+
+  /// Its share of each attendance sheet naming it. Its cost counts here,
+  /// but wages are paid from the labour books, so nothing on it is due.
+  final List<LabourShare> labour = [];
 
   /// Stock taken from the site's godown. Its cost counts here, but it is
   /// paid for at the godown, so nothing on it is due.
@@ -382,12 +355,12 @@ class ConstructionProject {
         inchargeId: json['inchargeId'] as String?,
         stages: rows('stages', ConstructionStage.fromJson),
       )
-      ..workers.addAll(rows('workers', Worker.fromJson))
       ..dailyWork.addAll(rows('dailyWork', DailyWork.fromJson))
       ..materials.addAll(rows('materials', MaterialEntry.fromJson))
       ..bills.addAll(rows('bills', MaterialBill.fromJson))
       ..payments.addAll(rows('payments', ExpensePayment.fromJson))
-      ..issued.addAll(rows('issued', StockIssue.fromJson));
+      ..issued.addAll(rows('issued', StockIssue.fromJson))
+      ..labour.addAll(rows('labour', LabourShare.fromJson));
   }
 
   /// Takes on the server's latest copy, staying the same object so screens
@@ -402,12 +375,12 @@ class ConstructionProject {
     booking = latest.booking;
     inchargeId = latest.inchargeId;
     replace(stages, latest.stages);
-    replace(workers, latest.workers);
     replace(dailyWork, latest.dailyWork);
     replace(materials, latest.materials);
     replace(bills, latest.bills);
     replace(payments, latest.payments);
     replace(issued, latest.issued);
+    replace(labour, latest.labour);
   }
 
   String get id => booking.id;
@@ -429,13 +402,6 @@ class ConstructionProject {
   ConstructionStage? stageById(String id) {
     for (final stage in stages) {
       if (stage.id == id) return stage;
-    }
-    return null;
-  }
-
-  Worker? workerById(String id) {
-    for (final worker in workers) {
-      if (worker.id == id) return worker;
     }
     return null;
   }
@@ -535,19 +501,12 @@ class ConstructionProject {
   }
 
   // Labour
-  int daysWorked(String workerId) => dailyWork.where((d) => d.workerIds.contains(workerId)).length;
+  /// This house's share of the attendance marked for it.
+  double get labourCost => _paise(labour.fold(0, (sum, l) => sum + l.share));
 
-  double wagesEarned(String workerId) => daysWorked(workerId) * (workerById(workerId)?.dailyWage ?? 0);
-
-  double paidTo(String workerId) => _paid(ExpenseKind.worker, workerId);
-
-  double wagesDue(String workerId) => wagesEarned(workerId) - paidTo(workerId);
-
-  /// Wages for the workers present on [day].
-  double labourCostOf(DailyWork day) => day.workerIds.fold(0, (sum, id) => sum + (workerById(id)?.dailyWage ?? 0));
-
-  double get labourCost => workers.fold(0, (sum, w) => sum + wagesEarned(w.id));
-  double get labourPaid => _paidAll(ExpenseKind.worker);
+  /// Days with attendance, and workers plus crew members over them.
+  int get labourDays => labour.map((l) => l.date).toSet().length;
+  int get manDays => labour.fold(0, (sum, l) => sum + l.headcount);
 
   // Materials
   double materialPaid(String materialId) => _paid(ExpenseKind.material, materialId);
@@ -561,13 +520,16 @@ class ConstructionProject {
   double get godownCost => issued.fold(0, (sum, i) => sum + i.amount);
 
   // Totals
-  /// Everything the house has cost so far: wages earned, materials received
-  /// and stock taken from the godown.
-  double get totalCost => labourCost + materialCost + godownCost;
-  double get totalPaid => labourPaid + materialPaidTotal;
+  /// Everything the house has cost so far: its share of labour, materials
+  /// received and stock taken from the godown.
+  double get totalCost => _paise(labourCost + materialCost + godownCost);
 
-  /// Unpaid wages and bills. Godown stock is paid for at the godown.
-  double get totalDue => labourCost + materialCost - totalPaid;
+  /// Paid on the house itself: its material bills.
+  double get totalPaid => materialPaidTotal;
+
+  /// Unpaid material bills. Wages are paid from the labour books and
+  /// godown stock at the godown.
+  double get totalDue => _paise(materialCost - totalPaid);
 
   double _paid(ExpenseKind kind, String targetId) =>
       payments.where((p) => p.kind == kind && p.targetId == targetId).fold(0, (sum, p) => sum + p.amount);

@@ -66,9 +66,25 @@ query them directly. `totalPaidPaise` on the booking is kept in step inside a tr
 **projects**: `bookingId (unique), inchargeId?, stages [{name, status, progress, note}]`
 Opened automatically when a With Construction booking is approved.
 
-**workers**: `projectId, name, trade, dailyWagePaise, phone`
+**workers** (legacy): `projectId, name, trade, dailyWagePaise, phone, migratedTo?`
+Houses used to keep their own workers. At start-up each is moved onto **labourWorkers** (the same
+name and phone become one worker) and `migratedTo` is set, so it happens once.
 
-**dailyWork**: `projectId, date, stageId, description, workerIds[], updatedById, updatedByName`
+**dailyWork**: `projectId, date, stageId, description, updatedById, updatedByName`
+(older updates also hold `workerIds[]`; `labourMoved` marks those turned into attendance sheets)
+
+**labourWorkers**: `name, trade, dailyWagePaise, phone, active` (company-wide in-house workers)
+
+**contractors**: `name, phone, work, active` (labour contractors)
+
+**attendance**: `siteId, siteName, date, bookingIds[], workers [{workerId, name, trade, wagePaise}],
+crews [{contractorId, name, members, amountPaise}], note, markedById, markedByName`
+One sheet is who worked on a site on a day and the houses they worked on. Each worker keeps the day
+amount they had when marked. A house's share is the total split equally across `bookingIds`, the
+odd paise going to the first houses; projects list their shares as `labour`.
+
+**labourPayments**: `kind (worker | contractor), targetId, amountPaise, date, method, reference,
+createdBy` (old worker `expensePayments` are moved here at start-up)
 
 **materialBills**: `projectId, fileId, fileSha256, supplier, billNumber, date`
 The same file, or the same bill number from the same supplier, is refused as `DUPLICATE_BILL`
@@ -79,7 +95,7 @@ history [{date, quantity, ratePaise, supplier, billId?, billNumber, addedAt}]`
 The same material (name and unit, ignoring case and spaces) received again adds to `quantity`,
 takes the new rate, and adds a `history` entry.
 
-**expensePayments**: `projectId, kind (worker | material), targetId, amountPaise, date, method,
+**expensePayments**: `projectId, kind (material), targetId, amountPaise, date, method,
 reference, createdBy`
 
 **files**: `storageKey, name, contentType, size, uploadedBy, sha256`
@@ -116,7 +132,7 @@ Today these rules live in Flutter controllers and forms. The server becomes the 
 | Unit move | A drawn plot changes its `status`. A site without a layout changes `bookedUnits` / `soldUnits` instead. |
 | Drawn layout | Site unit counts are recounted from its plots |
 | Stage update | Completed forces 100%, not started forces 0%, in progress stays 1–99. A work update on a not-started stage moves it to in progress at 5%. |
-| Wages | Days present × daily wage. A worker or material payment cannot exceed what is due. |
+| Wages | A worker earns their day amount (as it was that day) for each sheet they are on; a contractor earns the amount entered for each crew. A worker is on at most one sheet a day (`WORKER_BUSY`). Payments cannot exceed what was earned (`MORE_THAN_DUE`), and changing or removing a sheet cannot leave anyone paid more than they earned (`BELOW_PAID`); attendance and payments take turns on one lock. A house carries its share with nothing due on it. A material payment cannot exceed what is due. |
 | Material edit | The amount cannot go below what is already paid on it |
 | Material amount | `quantity × ratePaise`, rounded to the paisa, calculated by the server |
 | Site areas | Sales + road + garden + other cannot exceed the total |
@@ -136,11 +152,13 @@ server checks every request. Admin can do everything.
 | Bookings: approve / reject | No | No | No |
 | Leads and follow-ups | Own leads | No | No |
 | Projects: read all, assign incharge, update stages | No | Yes | No |
-| Projects assigned to them: daily work, workers, materials, bills, expense payments, stages | No | Yes | Yes, own projects only |
+| Projects assigned to them: daily work, materials, bills, expense payments, stages | No | Yes | Yes, own projects only |
+| Labour: add and edit workers and contractors, pay wages | No | Yes | No |
+| Labour: see workers and contractors, mark and change attendance | No | Yes | Yes, own houses only (sheets of their sites) |
 | Godowns: buy in (by hand or bill), pay suppliers | No | Yes | No |
 | Godowns: see stock, issue to a house | No | Yes | Yes, own sites and houses only |
 
-Decided: a Site Manager keeps full access to workers, materials and payments, as the app allows
+Decided: a Site Manager keeps full access to labour, materials and payments, as the app allows
 today.
 
 ## 6. Login
@@ -169,11 +187,14 @@ POST   /bookings/:id/payments                          GET /payments/recent
 GET    /customers
 GET    /projects             GET  /projects/:id        PATCH /projects/:id/incharge
 PATCH  /projects/:id/stages/:stageId
-GET|POST /projects/:id/workers | /daily-work | /materials | /expense-payments
+GET|POST /projects/:id/daily-work | /materials | /expense-payments
 PATCH  /projects/:id/materials/:materialId
 POST   /projects/:id/material-bills
 GET    /godowns              POST /godowns/:siteId/purchases | /bills | /payments | /issues
        (an issue answers with the godown and the house; a house lists its issues as `issued`)
+GET    /labour               POST|PATCH /labour/workers[/:id] | /labour/contractors[/:id]
+POST   /labour/attendance    PUT|DELETE /labour/attendance/:id    POST /labour/payments
+       (attendance answers with the labour books and every house whose cost changed)
 GET|PUT /settings/file-storage   POST /settings/file-storage/move   (Admin)
 GET /settings/theme (anyone, even signed out)   PUT /settings/theme (Admin): any of theme (sage|ocean|indigo|terracotta|graphite|plum), font (josefin|poppins|serif|system), textSize (small|normal|large|extraLarge)
 POST   /bills/read  (reads an uploaded bill with Claude; saves nothing)
@@ -217,7 +238,7 @@ Lists are paginated.
 2. Login and users, then connect the app's login
 3. Locations, sites and plots, then connect those screens (proves the pattern)
 4. Bookings and payments, with the double-booking and transaction tests
-5. Construction: projects, stages, workers, daily work, materials, expenses
+5. Construction: projects, stages, daily work, materials, expenses, labour and attendance
 6. File uploads and bills
 7. Reports and dashboard totals
 8. Deployment, backups and monitoring

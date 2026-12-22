@@ -6,6 +6,7 @@ import { PAYMENT_METHODS } from '../bookings/booking.schema.js';
 // Same names as the app's enums.
 export const STAGE_STATUSES = ['notStarted', 'inProgress', 'completed'];
 export const WORKER_TRADES = ['mason', 'helper', 'carpenter', 'barBender', 'electrician', 'plumber', 'tiler', 'painter'];
+/** Worker payments were moved to the labour books; new ones are for materials. */
 export const EXPENSE_KINDS = ['worker', 'material'];
 
 /** The usual stages of an independent house, in order. */
@@ -56,6 +57,7 @@ export const ProjectSchema = SchemaFactory.createForClass(Project);
 
 const childOfProject = { type: SchemaTypes.ObjectId, required: true, index: true };
 
+/** A house's own worker, from before workers were kept company-wide. Read only to move them. */
 @Schema({ timestamps: true, collection: 'workers' })
 export class Worker {
   @Prop(childOfProject)
@@ -72,6 +74,10 @@ export class Worker {
 
   @Prop({ type: String, default: '' })
   phone: string;
+
+  /** The worker on the company's books they became. */
+  @Prop({ type: SchemaTypes.ObjectId, default: null })
+  migratedTo: Types.ObjectId | null;
 }
 export type WorkerDocument = HydratedDocument<Worker>;
 export const WorkerSchema = SchemaFactory.createForClass(Worker);
@@ -90,8 +96,12 @@ export class DailyWork {
   @Prop({ type: String, required: true })
   description: string;
 
-  @Prop({ type: [SchemaTypes.ObjectId], required: true })
+  /** Attendance from before it was marked by site; moved to the labour books. */
+  @Prop({ type: [SchemaTypes.ObjectId], default: [] })
   workerIds: Types.ObjectId[];
+
+  @Prop({ type: Boolean, default: false })
+  labourMoved: boolean;
 
   @Prop({ type: SchemaTypes.ObjectId, required: true })
   updatedById: Types.ObjectId;

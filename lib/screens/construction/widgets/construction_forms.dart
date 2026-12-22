@@ -102,8 +102,8 @@ class _StageFormState extends State<StageForm> {
   }
 }
 
-/// DailyWorkForm records today's update: stage, work done and the workers
-/// present (their attendance earns the day's wage).
+/// DailyWorkForm records today's update: the stage and the work done. Who
+/// worked is marked on the site's attendance.
 class DailyWorkForm extends StatefulWidget {
   final ConstructionProject project;
   final String newId;
@@ -126,9 +126,7 @@ class _DailyWorkFormState extends State<DailyWorkForm> {
   final _formKey = GlobalKey<FormState>();
   final _descriptionController = TextEditingController();
   late String? _stageId = (widget.project.currentStage ?? widget.project.stages.last).id;
-  final Set<String> _present = {};
   DateTime _date = DateTime.now();
-  bool _showWorkerError = false;
 
   @override
   void dispose() {
@@ -137,16 +135,13 @@ class _DailyWorkFormState extends State<DailyWorkForm> {
   }
 
   void _submit() {
-    final valid = _formKey.currentState!.validate();
-    setState(() => _showWorkerError = _present.isEmpty);
-    if (!valid || _present.isEmpty) return;
+    if (!_formKey.currentState!.validate()) return;
     widget.onSubmit(
       DailyWork(
         id: widget.newId,
         date: _date,
         stageId: _stageId!,
         description: _descriptionController.text.trim(),
-        workerIds: _present.toList(),
         updatedBy: widget.updatedBy,
       ),
     );
@@ -154,14 +149,11 @@ class _DailyWorkFormState extends State<DailyWorkForm> {
 
   @override
   Widget build(BuildContext context) {
-    final workers = widget.project.workers;
-    final cost = _present.fold<double>(0, (sum, id) => sum + (widget.project.workerById(id)?.dailyWage ?? 0));
-
     return AppFormShell(
       formKey: _formKey,
       icon: Icons.today_rounded,
       title: 'Daily Work Update',
-      subtitle: 'What was done today and who worked',
+      subtitle: 'What was done today. Mark who worked in Attendance.',
       submitLabel: 'Save Update',
       submitKey: const ValueKey('daily-submit'),
       onSubmit: _submit,
@@ -186,150 +178,6 @@ class _DailyWorkFormState extends State<DailyWorkForm> {
           prefixIcon: const Icon(Icons.construction_rounded),
           maxLines: 2,
           validator: (v) => _requiredText(v, 'Please describe the work done.'),
-        ),
-        Row(
-          children: [
-            Expanded(
-              child: Text(
-                'Workers Present (${_present.length})',
-                style: AppTypography.labelMedium.copyWith(color: AppColors.textSecondaryLight, fontWeight: FontWeight.w600),
-              ),
-            ),
-            if (workers.isNotEmpty)
-              TextButton(
-                onPressed: () => setState(() {
-                  _present.length == workers.length ? _present.clear() : _present.addAll(workers.map((w) => w.id));
-                }),
-                child: Text(_present.length == workers.length ? 'Clear' : 'Select all'),
-              ),
-          ],
-        ),
-        const SizedBox(height: 4),
-        if (workers.isEmpty)
-          Text(
-            'Add workers in the Workers tab first.',
-            style: AppTypography.bodySmall.copyWith(color: AppColors.error),
-          )
-        else
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              for (final w in workers)
-                FilterChip(
-                  key: ValueKey('daily-worker-${w.id}'),
-                  label: Text('${w.name} · ${w.trade.label}'),
-                  selected: _present.contains(w.id),
-                  selectedColor: AppColors.mint,
-                  checkmarkColor: AppColors.brandDeep,
-                  onSelected: (on) => setState(() {
-                    on ? _present.add(w.id) : _present.remove(w.id);
-                    _showWorkerError = false;
-                  }),
-                ),
-            ],
-          ),
-        if (_showWorkerError && workers.isNotEmpty) ...[
-          const SizedBox(height: 6),
-          Text('Select the workers present.', style: AppTypography.caption.copyWith(color: AppColors.error)),
-        ],
-        const SizedBox(height: 12),
-        Text(
-          "Today's wages: ${MoneyText.full(cost)}",
-          style: AppTypography.bodySmall.copyWith(color: AppColors.brandDeep, fontWeight: FontWeight.w700),
-        ),
-        const SizedBox(height: 12),
-      ],
-    );
-  }
-}
-
-/// WorkerForm adds a worker with their trade and daily wage.
-class WorkerForm extends StatefulWidget {
-  final String newId;
-  final ValueChanged<Worker> onSubmit;
-
-  const WorkerForm({super.key, required this.newId, required this.onSubmit});
-
-  @override
-  State<WorkerForm> createState() => _WorkerFormState();
-}
-
-class _WorkerFormState extends State<WorkerForm> {
-  final _formKey = GlobalKey<FormState>();
-  final _nameController = TextEditingController();
-  final _wageController = TextEditingController();
-  final _phoneController = TextEditingController();
-  WorkerTrade? _trade;
-
-  @override
-  void dispose() {
-    _nameController.dispose();
-    _wageController.dispose();
-    _phoneController.dispose();
-    super.dispose();
-  }
-
-  void _submit() {
-    if (!_formKey.currentState!.validate()) return;
-    widget.onSubmit(
-      Worker(
-        id: widget.newId,
-        name: _nameController.text.trim(),
-        trade: _trade!,
-        dailyWage: MoneyText.parse(_wageController.text)!,
-        phone: _phoneController.text.trim(),
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AppFormShell(
-      formKey: _formKey,
-      icon: Icons.person_add_alt_1_rounded,
-      title: 'Add Worker',
-      subtitle: 'Wages are counted from daily attendance',
-      submitLabel: 'Add Worker',
-      submitKey: const ValueKey('worker-submit'),
-      onSubmit: _submit,
-      children: [
-        AppTextField(
-          key: const ValueKey('worker-name'),
-          controller: _nameController,
-          label: 'Worker Name',
-          hintText: 'Full name',
-          prefixIcon: const Icon(Icons.badge_outlined),
-          validator: (v) => _requiredText(v, 'Please enter a name.'),
-        ),
-        AppDropdown<WorkerTrade>(
-          key: const ValueKey('worker-trade'),
-          label: 'Trade',
-          hint: 'Select trade',
-          value: _trade,
-          prefixIcon: const Icon(Icons.handyman_outlined),
-          items: [for (final t in WorkerTrade.values) AppDropdownOption(value: t, title: t.label)],
-          onChanged: (t) => setState(() => _trade = t),
-          validator: (t) => t == null ? 'Please select a trade.' : null,
-        ),
-        AppTextField(
-          key: const ValueKey('worker-wage'),
-          controller: _wageController,
-          label: 'Daily Wage (₹)',
-          hintText: 'e.g. 900',
-          keyboardType: TextInputType.number,
-          prefixIcon: const Icon(Icons.currency_rupee_rounded),
-          validator: (v) => _positiveAmount(v, 'Enter the daily wage.'),
-        ),
-        AppTextField(
-          key: const ValueKey('worker-phone'),
-          controller: _phoneController,
-          label: 'Phone (optional)',
-          hintText: 'Mobile number',
-          keyboardType: TextInputType.phone,
-          textInputAction: TextInputAction.done,
-          prefixIcon: const Icon(Icons.phone_outlined),
-          onFieldSubmitted: (_) => _submit(),
         ),
       ],
     );

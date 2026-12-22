@@ -1,6 +1,7 @@
 import '../../core/api/json.dart';
 import '../../models/construction.dart';
 import '../../models/godown.dart';
+import '../../models/labour.dart';
 import '../../models/site.dart';
 import '../utils/material_bill_parser.dart';
 import '../api/api_client.dart';
@@ -43,9 +44,6 @@ class ConstructionRepository {
 
   Future<ConstructionProject> addDailyWork(String projectId, DailyWork work) async =>
       _project(await _api.post('/projects/$projectId/daily-work', body: work.toJson()));
-
-  Future<ConstructionProject> addWorker(String projectId, Worker worker) async =>
-      _project(await _api.post('/projects/$projectId/workers', body: worker.toJson()));
 
   Future<ConstructionProject> addMaterial(String projectId, MaterialEntry material) async =>
       _project(await _api.post('/projects/$projectId/materials', body: material.toJson()));
@@ -150,4 +148,58 @@ class ConstructionRepository {
       ConstructionProject.fromJson(json['project'] as Map<String, dynamic>),
     );
   }
+
+  // Labour: the company's workers and contractors, attendance by site, and
+  // wage payments.
+
+  LabourBooks _books(Map<String, dynamic>? json) => LabourBooks.fromJson(json!);
+
+  Future<LabourBooks> fetchLabour() async => _books(await _api.get('/labour'));
+
+  Future<LabourBooks> addLabourWorker(LabourWorker worker) async =>
+      _books(await _api.post('/labour/workers', body: worker.toJson()));
+
+  Future<LabourBooks> updateLabourWorker(LabourWorker worker) async =>
+      _books(await _api.patch('/labour/workers/${worker.id}', body: worker.toJson()));
+
+  Future<LabourBooks> addContractor(Contractor contractor) async =>
+      _books(await _api.post('/labour/contractors', body: contractor.toJson()));
+
+  Future<LabourBooks> updateContractor(Contractor contractor) async =>
+      _books(await _api.patch('/labour/contractors/${contractor.id}', body: contractor.toJson()));
+
+  /// Marks a sheet, or changes sheet [id]: the books and the houses whose
+  /// labour cost changed.
+  Future<(LabourBooks, List<ConstructionProject>)> saveAttendance(
+    String? id, {
+    required String siteId,
+    required DateTime date,
+    required List<String> bookingIds,
+    required List<String> workerIds,
+    required List<Crew> crews,
+    String note = '',
+  }) async {
+    final body = {
+      'siteId': siteId,
+      'date': dayToJson(date),
+      'bookingIds': bookingIds,
+      'workerIds': workerIds,
+      'crews': [for (final c in crews) c.toJson()],
+      'note': note,
+    };
+    return _withHouses(id == null
+        ? await _api.post('/labour/attendance', body: body)
+        : await _api.put('/labour/attendance/$id', body: body));
+  }
+
+  Future<(LabourBooks, List<ConstructionProject>)> deleteAttendance(String id) async =>
+      _withHouses(await _api.delete('/labour/attendance/$id'));
+
+  Future<LabourBooks> addLabourPayment(LabourPayment payment) async =>
+      _books(await _api.post('/labour/payments', body: payment.toJson()));
+
+  (LabourBooks, List<ConstructionProject>) _withHouses(Map<String, dynamic>? json) => (
+    LabourBooks.fromJson(json!['labour'] as Map<String, dynamic>),
+    [for (final p in json['projects'] as List<dynamic>) ConstructionProject.fromJson(p as Map<String, dynamic>)],
+  );
 }

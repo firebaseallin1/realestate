@@ -7,7 +7,6 @@ import {
   AddDailyWorkDto,
   AddExpensePaymentDto,
   AddMaterialBillDto,
-  AddWorkerDto,
   AssignInchargeDto,
   SaveMaterialDto,
   UpdateStageDto,
@@ -43,11 +42,6 @@ export class ProjectsController {
     @CurrentUser() me: UserDocument,
   ) {
     return this.projects.updateStage(id, stageId, dto, me);
-  }
-
-  @Post(':id/workers')
-  addWorker(@Param('id') id: string, @Body() dto: AddWorkerDto, @CurrentUser() me: UserDocument) {
-    return this.projects.addWorker(id, dto, me);
   }
 
   @Post(':id/daily-work')

@@ -5,6 +5,7 @@ import type { Model } from 'mongoose';
 import { AppModule } from '../app.module.js';
 import { BookingsService } from '../bookings/bookings.service.js';
 import type { Env } from '../config/env.js';
+import { LabourService } from '../labour/labour.service.js';
 import { ProjectsService } from '../projects/projects.service.js';
 import { Site } from '../sites/site.schema.js';
 import { SitesService } from '../sites/sites.service.js';
@@ -143,19 +144,29 @@ if ((await siteModel.estimatedDocumentCount()) > 0) {
   await projects.updateStage(house.id, stage(1), { status: 'completed', progress: 100 }, manager);
   await projects.updateStage(house.id, stage(2), { status: 'inProgress', progress: 60, note: 'Ground floor walls done, first floor started' }, manager);
 
+  // Workers and a contractor on the company's books, and attendance marked on site.
+  const labour = app.get(LabourService);
   for (const worker of [
     { name: 'Raju', trade: 'mason', dailyWagePaise: 90_000, phone: '9000012345' },
     { name: 'Venkatesh', trade: 'mason', dailyWagePaise: 90_000 },
     { name: 'Lakshmi', trade: 'helper', dailyWagePaise: 60_000 },
     { name: 'Srinu', trade: 'barBender', dailyWagePaise: 80_000 },
   ]) {
-    project = await projects.addWorker(house.id, worker, incharge);
+    await labour.addWorker(worker, manager);
   }
-  const [raju, venkatesh, lakshmi, srinu] = project.workers.map((worker) => worker.id);
+  const books = await labour.addContractor({ name: 'Sri Ganesh Centering', phone: '9000054321', work: 'Centering' }, manager);
+  const [lakshmi, raju, srinu, venkatesh] = books.workers.map((worker) => worker.id);
+  const centering = books.contractors[0].id;
 
-  await projects.addDailyWork(house.id, { date: '2026-10-20', stageId: stage(2), description: 'Brickwork on ground floor east side', workerIds: [raju, venkatesh, lakshmi] }, incharge);
-  await projects.addDailyWork(house.id, { date: '2026-10-21', stageId: stage(2), description: 'Ground floor walls completed, lintel steel tied', workerIds: [raju, venkatesh, lakshmi, srinu] }, incharge);
-  await projects.addDailyWork(house.id, { date: '2026-10-22', stageId: stage(2), description: 'First floor brickwork started', workerIds: [raju, lakshmi] }, incharge);
+  const mark = (date: string, workerIds: string[], crews: { contractorId: string; members: number; amountPaise: number }[] = []) =>
+    labour.saveAttendance(null, { siteId: meadows.id, date, bookingIds: [house.id], workerIds, crews }, incharge);
+  await mark('2026-10-20', [raju, venkatesh, lakshmi]);
+  await mark('2026-10-21', [raju, venkatesh, lakshmi, srinu], [{ contractorId: centering, members: 6, amountPaise: 480_000 }]);
+  await mark('2026-10-22', [raju, lakshmi]);
+
+  await projects.addDailyWork(house.id, { date: '2026-10-20', stageId: stage(2), description: 'Brickwork on ground floor east side' }, incharge);
+  await projects.addDailyWork(house.id, { date: '2026-10-21', stageId: stage(2), description: 'Ground floor walls completed, lintel steel tied' }, incharge);
+  await projects.addDailyWork(house.id, { date: '2026-10-22', stageId: stage(2), description: 'First floor brickwork started' }, incharge);
 
   for (const material of [
     { date: '2026-09-28', name: 'Cement (OPC 53)', quantity: 200, unit: 'bags', ratePaise: 38_000, supplier: 'Sri Sai Traders' },
@@ -172,8 +183,8 @@ if ((await siteModel.estimatedDocumentCount()) > 0) {
   await pay('material', cement, 7_600_000, '2026-09-28', 'bankTransfer', 'NEFT 1102');
   await pay('material', steel, 10_000_000, '2026-10-01', 'cheque', 'CHQ 778201');
   await pay('material', bricks, 16_000_000, '2026-10-15', 'upi');
-  await pay('worker', raju, 180_000, '2026-10-21', 'cash');
-  await pay('worker', lakshmi, 120_000, '2026-10-21', 'cash');
+  await labour.addPayment({ kind: 'worker', targetId: raju, amountPaise: 180_000, date: '2026-10-21', method: 'cash' }, manager);
+  await labour.addPayment({ kind: 'worker', targetId: lakshmi, amountPaise: 120_000, date: '2026-10-21', method: 'cash' }, manager);
 
   console.log('Sample sites, bookings and construction added.');
 }

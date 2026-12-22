@@ -28,7 +28,7 @@ import 'widgets/material_bill_form.dart';
 enum ConstructionTab {
   stages('Stages', Icons.timeline_rounded),
   dailyWork('Daily Work', Icons.today_rounded),
-  workers('Workers', Icons.engineering_rounded),
+  labour('Labour', Icons.groups_2_rounded),
   materials('Materials', Icons.inventory_2_rounded),
   expenses('Expenses', Icons.account_balance_wallet_rounded);
 
@@ -39,8 +39,8 @@ enum ConstructionTab {
 }
 
 /// ConstructionScreen is one house under construction: progress against
-/// the stages, daily work updates with attendance, workers and their
-/// wages, materials received, and the payments made for both.
+/// the stages, daily work updates, its share of the site's labour
+/// attendance, materials received and paid for, and stock from the godown.
 class ConstructionScreen extends StatefulWidget {
   final String projectId;
   final ConstructionController controller;
@@ -119,20 +119,6 @@ class _ConstructionScreenState extends State<ConstructionScreen> with SingleTick
           if (!await runSave(context, () => _controller.addDailyWork(project.id, work)) || !mounted) return;
           Navigator.of(context).pop();
           showAppMessage(context, 'Work update saved for ${DateText.shortDate(work.date)}.');
-        },
-      ),
-    );
-  }
-
-  Future<void> _addWorker(ConstructionProject project) {
-    return showAppForm(
-      context,
-      WorkerForm(
-        newId: _controller.newId('w'),
-        onSubmit: (worker) async {
-          if (!await runSave(context, () => _controller.addWorker(project.id, worker)) || !mounted) return;
-          Navigator.of(context).pop();
-          showAppMessage(context, '${worker.name} added as ${worker.trade.label}.');
         },
       ),
     );
@@ -257,11 +243,10 @@ class _ConstructionScreenState extends State<ConstructionScreen> with SingleTick
     switch (tab) {
       case ConstructionTab.dailyWork:
         return ('Add Work Update', Icons.add_task_rounded, () => _addDailyWork(project));
-      case ConstructionTab.workers:
-        return ('Add Worker', Icons.person_add_alt_1_rounded, () => _addWorker(project));
       case ConstructionTab.materials:
         return ('Add Material', Icons.add_box_rounded, () => _addMaterial(project));
       case ConstructionTab.stages:
+      case ConstructionTab.labour:
       case ConstructionTab.expenses:
         return null;
     }
@@ -447,7 +432,7 @@ class _ConstructionScreenState extends State<ConstructionScreen> with SingleTick
                     color: AppColors.primary,
                   ),
                   BookingChip(
-                    label: 'Spent ${MoneyText.short(project.totalPaid)} of ${MoneyText.short(project.budget)}',
+                    label: 'Spent ${MoneyText.short(project.totalCost)} of ${MoneyText.short(project.budget)}',
                     icon: Icons.account_balance_wallet_outlined,
                     color: AppColors.accentGold,
                   ),
@@ -509,8 +494,8 @@ class _ConstructionScreenState extends State<ConstructionScreen> with SingleTick
         return _StagesTab(project: project, onEdit: (stage) => _editStage(project, stage));
       case ConstructionTab.dailyWork:
         return _DailyWorkTab(project: project, tools: tools);
-      case ConstructionTab.workers:
-        return _WorkersTab(project: project, tools: tools);
+      case ConstructionTab.labour:
+        return _LabourTab(project: project);
       case ConstructionTab.materials:
         final issued = [...project.issued]..sort((a, b) => b.date.compareTo(a.date));
         return Column(
@@ -604,13 +589,12 @@ class _RowCard extends StatelessWidget {
   }
 }
 
-/// Small "label / value" figure used in worker and material cards.
+/// Small "label / value" figure used in material cards.
 class _Figure extends StatelessWidget {
   final String label;
   final String value;
-  final Color? color;
 
-  const _Figure(this.label, this.value, {this.color});
+  const _Figure(this.label, this.value);
 
   @override
   Widget build(BuildContext context) {
@@ -625,7 +609,7 @@ class _Figure extends StatelessWidget {
             child: Text(
               value,
               style: AppTypography.bodyMedium.copyWith(
-                color: color ?? AppColors.textPrimaryLight,
+                color: AppColors.textPrimaryLight,
                 fontWeight: FontWeight.w700,
               ),
             ),
@@ -785,9 +769,7 @@ class _DailyWorkTab extends StatelessWidget {
         columns: const [
           ReportColumn('Date', flex: 0.9),
           ReportColumn('Stage', flex: 1.3),
-          ReportColumn('Work Done', flex: 2.4),
-          ReportColumn('Workers', flex: 1.8),
-          ReportColumn('Labour Cost', flex: 0.9, numeric: true),
+          ReportColumn('Work Done', flex: 3),
           ReportColumn('Updated By', flex: 1.1),
         ],
         rowKeys: [for (final day in days) ValueKey('daily-row-${day.id}')],
@@ -797,8 +779,6 @@ class _DailyWorkTab extends StatelessWidget {
               ReportTable.text(DateText.shortDate(day.date)),
               ReportTable.text(project.stageById(day.stageId)?.name ?? ReportTable.blank),
               ReportTable.text(day.description, bold: true),
-              ReportTable.text(day.workerIds.map((id) => project.workerById(id)?.name ?? '?').join(', ')),
-              ReportTable.text(MoneyText.full(project.labourCostOf(day))),
               ReportTable.text(day.updatedBy),
             ],
         ],
@@ -833,13 +813,6 @@ class _DailyWorkTab extends StatelessWidget {
                         style: AppTypography.caption.copyWith(color: AppColors.textMutedLight),
                       ),
                     ),
-                    Text(
-                      MoneyText.full(project.labourCostOf(day)),
-                      style: AppTypography.bodySmall.copyWith(
-                        color: AppColors.textSecondaryLight,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
                   ],
                 ),
                 const SizedBox(height: 8),
@@ -852,11 +825,6 @@ class _DailyWorkTab extends StatelessWidget {
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  '${day.workerIds.length} workers: '
-                  '${day.workerIds.map((id) => project.workerById(id)?.name ?? '?').join(', ')}',
-                  style: AppTypography.caption.copyWith(color: AppColors.textSecondaryLight),
-                ),
-                Text(
                   'Updated by ${day.updatedBy}',
                   style: AppTypography.caption.copyWith(color: AppColors.textMutedLight),
                 ),
@@ -868,117 +836,110 @@ class _DailyWorkTab extends StatelessWidget {
   }
 }
 
-class _WorkersTab extends StatelessWidget {
+/// The house's share of each day's attendance on its site. Attendance is
+/// marked by site, and wages are paid from Workers & Contractors.
+class _LabourTab extends StatelessWidget {
   final ConstructionProject project;
-  final Widget? tools;
 
-  const _WorkersTab({required this.project, required this.tools});
+  const _LabourTab({required this.project});
 
   @override
   Widget build(BuildContext context) {
-    return ListTableSwitcher(
-      id: 'workers',
-      leading: tools,
-      empty: project.workers.isEmpty
-          ? const EmptyNote(icon: Icons.engineering_outlined, text: 'No workers yet. Add the workers on this site.')
-          : null,
-      list: (_) => _buildCards(),
-      table: (_) => ReportTable(
-        minWidth: 960,
-        columns: const [
-          ReportColumn('Worker', flex: 1.4),
-          ReportColumn('Trade', flex: 1.1),
-          ReportColumn('Phone', flex: 1.2),
-          ReportColumn('Wage / Day', flex: 0.9, numeric: true),
-          ReportColumn('Days', flex: 0.6, numeric: true),
-          ReportColumn('Earned', flex: 0.9, numeric: true),
-          ReportColumn('Paid', flex: 0.9, numeric: true),
-          ReportColumn('Due', flex: 0.9, numeric: true),
-        ],
-        rowKeys: [for (final w in project.workers) ValueKey('worker-row-${w.id}')],
-        rows: [
-          for (final w in project.workers)
-            [
-              ReportTable.text(w.name, bold: true),
-              ReportTable.text(w.trade.label),
-              ReportTable.text(w.phone.isEmpty ? ReportTable.blank : w.phone),
-              ReportTable.text(MoneyText.full(w.dailyWage)),
-              ReportTable.text('${project.daysWorked(w.id)}'),
-              ReportTable.text(MoneyText.full(project.wagesEarned(w.id))),
-              ReportTable.text(MoneyText.full(project.paidTo(w.id)), color: AppColors.success),
-              ReportTable.text(MoneyText.full(project.wagesDue(w.id)), color: AppColors.error),
-            ],
-        ],
+    final days = [...project.labour]..sort((a, b) => b.date.compareTo(a.date));
+    final note = Padding(
+      padding: const EdgeInsets.only(bottom: 4),
+      child: Text(
+        days.isEmpty
+            ? ''
+            : '${MoneyText.full(project.labourCost)} over ${project.labourDays} days · ${project.manDays} man-days. '
+                'Marked on the site\'s Attendance; wages are paid from Workers & Contractors.',
+        style: AppTypography.caption.copyWith(color: AppColors.textSecondaryLight),
       ),
     );
-  }
 
-  Widget _buildCards() {
-    return CardWrap(
-      minCardWidth: 320,
-      gap: 12,
-      children: [
-        for (final w in project.workers)
-          _RowCard(
-            key: ValueKey('worker-${w.id}'),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  children: [
-                    CircleAvatar(
-                      radius: 20,
-                      backgroundColor: AppColors.mint,
-                      child: Text(
-                        w.name.isEmpty ? '?' : w.name[0].toUpperCase(),
-                        style: AppTypography.titleMedium.copyWith(
-                          color: AppColors.brandDeep,
+    return ListTableSwitcher(
+      id: 'labour',
+      leading: days.isEmpty ? null : note,
+      empty: days.isEmpty
+          ? const EmptyNote(
+              icon: Icons.groups_2_outlined,
+              text: 'No labour yet. Attendance marked for this house on its site shows here.',
+            )
+          : null,
+      list: (_) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (final day in days)
+            _RowCard(
+              key: ValueKey('labour-${day.attendanceId}'),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Icon(Icons.event_rounded, size: 16, color: AppColors.primary),
+                      const SizedBox(width: 6),
+                      Text(
+                        DateText.shortDate(day.date),
+                        style: AppTypography.bodySmall.copyWith(color: AppColors.primary, fontWeight: FontWeight.w700),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          '${day.headcount} people',
+                          style: AppTypography.caption.copyWith(color: AppColors.textMutedLight),
+                        ),
+                      ),
+                      Text(
+                        MoneyText.full(day.share),
+                        style: AppTypography.bodyMedium.copyWith(
+                          color: AppColors.textPrimaryLight,
                           fontWeight: FontWeight.w700,
                         ),
                       ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    day.people,
+                    style: AppTypography.bodySmall.copyWith(
+                      color: AppColors.textPrimaryLight,
+                      fontWeight: FontWeight.w600,
                     ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            w.name,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: AppTypography.titleSmall.copyWith(
-                              color: AppColors.textPrimaryLight,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                          Text(
-                            [
-                              w.trade.label,
-                              '${MoneyText.full(w.dailyWage)}/day',
-                              if (w.phone.isNotEmpty) w.phone,
-                            ].join(' · '),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: AppTypography.caption.copyWith(color: AppColors.textSecondaryLight),
-                          ),
-                        ],
-                      ),
+                  ),
+                  if (day.houses > 1)
+                    Text(
+                      'Shared by ${day.houses} houses · day total ${MoneyText.full(day.total)}',
+                      style: AppTypography.caption.copyWith(color: AppColors.textSecondaryLight),
                     ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                Row(
-                  children: [
-                    _Figure('Days', '${project.daysWorked(w.id)}'),
-                    _Figure('Earned', MoneyText.full(project.wagesEarned(w.id))),
-                    _Figure('Paid', MoneyText.full(project.paidTo(w.id)), color: AppColors.success),
-                    _Figure('Due', MoneyText.full(project.wagesDue(w.id)), color: AppColors.error),
-                  ],
-                ),
-              ],
+                ],
+              ),
             ),
-          ),
-      ],
+        ],
+      ),
+      table: (_) => ReportTable(
+        minWidth: 900,
+        columns: const [
+          ReportColumn('Date', flex: 0.9),
+          ReportColumn('Workers & Crews', flex: 2.6),
+          ReportColumn('People', flex: 0.7, numeric: true),
+          ReportColumn('Houses', flex: 0.7, numeric: true),
+          ReportColumn('Day Total', flex: 0.9, numeric: true),
+          ReportColumn('This House', flex: 0.9, numeric: true),
+        ],
+        rowKeys: [for (final day in days) ValueKey('labour-row-${day.attendanceId}')],
+        rows: [
+          for (final day in days)
+            [
+              ReportTable.text(DateText.shortDate(day.date)),
+              ReportTable.text(day.people, bold: true),
+              ReportTable.text('${day.headcount}'),
+              ReportTable.text('${day.houses}'),
+              ReportTable.text(MoneyText.full(day.total)),
+              ReportTable.text(MoneyText.full(day.share), bold: true),
+            ],
+        ],
+      ),
     );
   }
 }
@@ -1385,38 +1346,47 @@ class _ExpensesTab extends StatelessWidget {
       ),
     );
 
+    // A cost the house carries but pays elsewhere.
+    Widget costOnly(String label, double cost, String paidWhere) => Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              label,
+              style: AppTypography.bodyMedium.copyWith(color: AppColors.textPrimaryLight, fontWeight: FontWeight.w700),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Text(
+                MoneyText.full(cost),
+                style: AppTypography.bodyMedium.copyWith(color: AppColors.textPrimaryLight, fontWeight: FontWeight.w700),
+              ),
+              Text(paidWhere, style: AppTypography.caption.copyWith(color: AppColors.textMutedLight)),
+            ],
+          ),
+        ],
+      ),
+    );
+
     final breakdown = DashboardPanel(
       title: 'Cost Breakdown',
-      subtitle: 'Wages earned and materials received, against what is paid',
+      subtitle: 'What the house has cost, and what is paid on it',
       child: Column(
         children: [
-          line('Labour (worker wages)', project.labourCost, project.labourPaid),
           line('Materials', project.materialCost, project.materialPaidTotal),
-          if (project.issued.isNotEmpty)
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    'Materials from godown',
-                    style: AppTypography.bodyMedium.copyWith(
-                      color: AppColors.textPrimaryLight,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
-                Text(
-                  '${MoneyText.full(project.godownCost)} · paid at godown',
-                  style: AppTypography.bodyMedium.copyWith(color: AppColors.textSecondaryLight, fontWeight: FontWeight.w600),
-                ),
-              ],
-            ),
+          if (project.labour.isNotEmpty) costOnly('Labour (attendance share)', project.labourCost, 'wages paid centrally'),
+          if (project.issued.isNotEmpty) costOnly('Materials from godown', project.godownCost, 'paid at godown'),
         ],
       ),
     );
 
     final history = DashboardPanel(
       title: 'Payment History',
-      subtitle: 'Worker and material payments',
+      subtitle: 'Material payments',
       child: payments.isEmpty
           ? const EmptyNote(icon: Icons.receipt_long_outlined, text: 'No payments yet.')
           : ListTableSwitcher(
@@ -1437,13 +1407,7 @@ class _ExpensesTab extends StatelessWidget {
                 rows: [
                   for (final p in payments)
                     [
-                      ReportTable.text(
-                        (p.kind == ExpenseKind.worker
-                                ? project.workerById(p.targetId)?.name
-                                : project.materialById(p.targetId)?.name) ??
-                            ReportTable.blank,
-                        bold: true,
-                      ),
+                      ReportTable.text(project.materialById(p.targetId)?.name ?? ReportTable.blank, bold: true),
                       ReportTable.text(p.kind.label),
                       ReportTable.text(DateText.shortDate(p.date)),
                       ReportTable.text(p.method.label),
@@ -1473,21 +1437,21 @@ class _ExpensesTab extends StatelessWidget {
               color: AppColors.success,
               label: 'Total Paid',
               value: MoneyText.short(project.totalPaid),
-              caption: 'Wages + materials',
+              caption: 'Material bills',
             ),
             StatCard(
               icon: Icons.pending_actions_rounded,
               color: AppColors.error,
               label: 'Payments Due',
               value: MoneyText.short(project.totalDue),
-              caption: 'Unpaid wages and bills',
+              caption: 'Unpaid material bills',
             ),
             StatCard(
               icon: Icons.savings_outlined,
               color: AppColors.accentGold,
               label: 'Budget Left',
               value: MoneyText.short(project.budget - project.totalCost),
-              caption: 'Value minus costs so far, godown stock included',
+              caption: 'Value minus costs so far: labour, materials, godown',
             ),
           ],
         ),
@@ -1519,9 +1483,7 @@ class _ExpenseRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final name = payment.kind == ExpenseKind.worker
-        ? project.workerById(payment.targetId)?.name
-        : project.materialById(payment.targetId)?.name;
+    final name = project.materialById(payment.targetId)?.name;
     final details = [
       payment.kind.label,
       DateText.shortDate(payment.date),

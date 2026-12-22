@@ -16,7 +16,7 @@ import '../construction_screen.dart';
 
 /// ConstructionProjectsSection lists the houses under construction for the
 /// Construction and Site Work pages. Each page opens a project at its own
-/// tab (Daily Construction → Daily Work, Labour → Workers, ...). Site
+/// tab (Daily Construction → Daily Work, Materials → Materials, ...). Site
 /// Assignment also picks each project's Site Incharge, and Progress
 /// Monitoring adds totals across projects.
 class ConstructionProjectsSection extends StatelessWidget {
@@ -42,7 +42,6 @@ class ConstructionProjectsSection extends StatelessWidget {
   /// The project tab each page opens.
   static ConstructionTab tabFor(DashboardSection section) => switch (section) {
         DashboardSection.dailyConstruction => ConstructionTab.dailyWork,
-        DashboardSection.labor => ConstructionTab.workers,
         DashboardSection.materials => ConstructionTab.materials,
         DashboardSection.progressMonitoring => ConstructionTab.expenses,
         _ => ConstructionTab.stages,
@@ -235,7 +234,7 @@ class ConstructionProjectsSection extends StatelessWidget {
           children: [
             BandInfoLine(
               icon: Icons.account_balance_wallet_outlined,
-              text: 'Spent ${MoneyText.short(project.totalPaid)} of ${MoneyText.short(project.budget)}',
+              text: 'Spent ${MoneyText.short(project.totalCost)} of ${MoneyText.short(project.budget)}',
               color: AppColors.accentGold,
             ),
             BandInfoLine(

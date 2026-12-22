@@ -61,12 +61,14 @@ enum DashboardSection {
   constructionPlanning('Construction Planning', 'Phases, schedules and milestones', Icons.timeline_outlined, MenuGroup.construction, _manager),
   siteAssignment('Site Assignment', 'Assign incharges to sites', Icons.assignment_ind_outlined, MenuGroup.construction, _manager),
   progressMonitoring('Progress Monitoring', 'Work progress across sites', Icons.trending_up_rounded, MenuGroup.construction, _manager),
+  attendance('Attendance', 'Mark workers and contractor crews by site', Icons.how_to_reg_outlined, MenuGroup.construction, _manager),
+  labourBooks('Workers & Contractors', 'Day amounts, wages due and payments', Icons.engineering_outlined, MenuGroup.construction, _manager),
   godownStock('Godown Stock', "Each site's bulk stock, issued to its houses", Icons.warehouse_outlined, MenuGroup.construction, _manager),
   inspection('Inspection', 'Quality checks and site visits', Icons.verified_outlined, MenuGroup.construction, _manager),
 
   // Site Incharge
   dailyConstruction('Daily Construction', "Today's work update", Icons.today_outlined, MenuGroup.siteWork, _incharge),
-  labor('Labour', 'Attendance and workforce', Icons.groups_2_outlined, MenuGroup.siteWork, _incharge),
+  labor('Attendance', 'Mark workers and contractor crews', Icons.how_to_reg_outlined, MenuGroup.siteWork, _incharge),
   materials('Materials', 'Stock received and used', Icons.inventory_outlined, MenuGroup.siteWork, _incharge),
   sitePhotos('Photos', 'Progress photos from site', Icons.photo_camera_outlined, MenuGroup.siteWork, _incharge),
   siteReports('Site Reports', 'Daily and weekly site reports', Icons.description_outlined, MenuGroup.siteWork, _incharge),

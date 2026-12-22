@@ -4,6 +4,7 @@ import '../../models/app_user.dart';
 import '../../models/booking.dart';
 import '../../models/construction.dart';
 import '../../models/godown.dart';
+import '../../models/labour.dart';
 import '../../models/site.dart';
 import '../api/api_client.dart';
 import '../api/json.dart';
@@ -14,9 +15,10 @@ import '../utils/material_bill_parser.dart';
 import 'booking_controller.dart';
 
 /// ConstructionController holds the construction work for every approved
-/// With Construction booking: stages, daily updates, workers, materials, and
-/// the worker and material payments. Site Incharges see only projects assigned
-/// to them.
+/// With Construction booking: stages, daily updates, materials and their
+/// payments; each site's godown; and the labour books, with attendance marked
+/// by site and wages paid from them. Site Incharges see only projects
+/// assigned to them.
 ///
 /// The app's [instance] loads from and saves to the server, which opens a
 /// project when its booking is approved, and throws an ApiException if it
@@ -42,6 +44,9 @@ class ConstructionController extends ChangeNotifier {
 
   /// Each site's godown, by site id.
   final Map<String, Godown> _godowns = {};
+
+  /// The company's workers and contractors, attendance and wage payments.
+  final LabourBooks labour = LabourBooks();
   int _nextId = 1;
 
   String _id(String prefix) => '$prefix${_nextId++}';
@@ -66,7 +71,9 @@ class ConstructionController extends ChangeNotifier {
   Future<void> load() async {
     final repository = _repository;
     if (repository == null) return;
-    final (latest, godowns) = await (repository.fetchProjects(), repository.fetchGodowns()).wait;
+    final (latest, godowns, books) =
+        await (repository.fetchProjects(), repository.fetchGodowns(), repository.fetchLabour()).wait;
+    labour.updateFrom(books);
     _projects.removeWhere((id, _) => !latest.any((p) => p.id == id));
     latest.forEach(_keep);
     _godowns.removeWhere((siteId, _) => !godowns.any((g) => g.siteId == siteId));
@@ -78,6 +85,7 @@ class ConstructionController extends ChangeNotifier {
   void clear() {
     _projects.clear();
     _godowns.clear();
+    labour.clear();
     notifyListeners();
   }
 
@@ -168,13 +176,6 @@ class ConstructionController extends ChangeNotifier {
         ..status = StageStatus.inProgress
         ..progress = 5;
     }
-    notifyListeners();
-  }
-
-  Future<void> addWorker(String projectId, Worker worker) async {
-    final repository = _repository;
-    if (repository != null) return _save(repository.addWorker(projectId, worker));
-    projectById(projectId)?.workers.add(worker);
     notifyListeners();
   }
 
@@ -447,6 +448,189 @@ class ConstructionController extends ChangeNotifier {
     history: item.history,
   );
 
+  // Labour: workers and contractors on the company's books, attendance
+  // marked by site and shared by the houses worked on, and wages paid.
+
+  /// The sites [user] can mark attendance on: those of their houses, by name.
+  List<({String id, String name})> labourSites(AppUser user) {
+    final sites = <String, String>{};
+    for (final project in projectsFor(user)) {
+      sites[project.booking.siteId] = project.booking.siteName;
+    }
+    return [for (final e in sites.entries) (id: e.key, name: e.value)]..sort((a, b) => a.name.compareTo(b.name));
+  }
+
+  Future<void> _books(Future<LabourBooks> saving) async {
+    labour.updateFrom(await saving);
+    notifyListeners();
+  }
+
+  Future<void> addLabourWorker(LabourWorker worker) async {
+    final repository = _repository;
+    if (repository != null) return _books(repository.addLabourWorker(worker));
+    labour.workers
+      ..add(worker)
+      ..sort((a, b) => a.name.compareTo(b.name));
+    notifyListeners();
+  }
+
+  /// A new day amount counts from the next attendance; days marked keep theirs.
+  Future<void> updateLabourWorker(LabourWorker worker) async {
+    final repository = _repository;
+    if (repository != null) return _books(repository.updateLabourWorker(worker));
+    final index = labour.workers.indexWhere((w) => w.id == worker.id);
+    if (index != -1) labour.workers[index] = worker;
+    notifyListeners();
+  }
+
+  Future<void> addContractor(Contractor contractor) async {
+    final repository = _repository;
+    if (repository != null) return _books(repository.addContractor(contractor));
+    labour.contractors
+      ..add(contractor)
+      ..sort((a, b) => a.name.compareTo(b.name));
+    notifyListeners();
+  }
+
+  Future<void> updateContractor(Contractor contractor) async {
+    final repository = _repository;
+    if (repository != null) return _books(repository.updateContractor(contractor));
+    final index = labour.contractors.indexWhere((c) => c.id == contractor.id);
+    if (index != -1) labour.contractors[index] = contractor;
+    notifyListeners();
+  }
+
+  /// Marks who worked on [siteId] on [date], or changes sheet [id]. The
+  /// cost is shared equally by [bookingIds]. A worker is on one sheet a day.
+  Future<void> saveAttendance(
+    String? id, {
+    required String siteId,
+    required DateTime date,
+    required List<String> bookingIds,
+    required List<String> workerIds,
+    required List<Crew> crews,
+    String note = '',
+    String markedBy = '',
+  }) async {
+    final repository = _repository;
+    if (repository != null) {
+      final (books, houses) = await repository.saveAttendance(
+        id,
+        siteId: siteId,
+        date: date,
+        bookingIds: bookingIds,
+        workerIds: workerIds,
+        crews: crews,
+        note: note,
+      );
+      labour.updateFrom(books);
+      houses.forEach(_keep);
+      return notifyListeners();
+    }
+
+    if (bookingIds.isEmpty) throw const ApiException('VALIDATION_FAILED', 'Select the houses worked on.');
+    if (workerIds.isEmpty && crews.isEmpty) {
+      throw const ApiException('VALIDATION_FAILED', 'Mark at least one worker or contractor present.');
+    }
+    final houses = [for (final b in bookingIds) projectById(b)];
+    if (houses.any((h) => h == null)) throw const ApiException('NOT_FOUND', 'A selected house no longer exists.');
+    if (houses.any((h) => h!.booking.siteId != siteId)) {
+      throw const ApiException('OTHER_SITE', 'Every house must be on the same site.');
+    }
+    final before = id == null ? null : labour.sheetById(id);
+    final workers = [
+      for (final workerId in workerIds)
+        before?.workers.where((w) => w.workerId == workerId).firstOrNull ??
+            switch (labour.workerById(workerId)) {
+              final w? when w.active => PresentWorker(workerId: w.id, name: w.name, trade: w.trade, wage: w.dailyWage),
+              _ => throw const ApiException('UNKNOWN_WORKER', 'A selected worker is no longer on the books.'),
+            },
+    ];
+    for (final w in workers) {
+      final busy = labour.sheetWith(w.workerId, date, exceptSheetId: id);
+      if (busy != null) {
+        throw ApiException('WORKER_BUSY', '${w.name} is already marked present at ${busy.siteName} on this day.');
+      }
+    }
+    final sheet = AttendanceSheet(
+      id: id ?? _id('at'),
+      siteId: siteId,
+      siteName: houses.first!.booking.siteName,
+      date: date,
+      houses: [
+        for (final h in houses)
+          SheetHouse(bookingId: h!.id, plotNumber: h.booking.plotNumber, customerName: h.booking.customer.name),
+      ],
+      workers: workers,
+      crews: [
+        for (final c in crews)
+          Crew(contractorId: c.contractorId, name: labour.contractorById(c.contractorId)?.name ?? c.name, members: c.members, amount: c.amount),
+      ],
+      note: note,
+      markedBy: before?.markedBy ?? markedBy,
+    );
+    _changeSheets(() {
+      labour.attendance.removeWhere((s) => s.id == id);
+      labour.attendance.add(sheet);
+    }, before);
+  }
+
+  Future<void> deleteAttendance(String id) async {
+    final repository = _repository;
+    if (repository != null) {
+      final (books, houses) = await repository.deleteAttendance(id);
+      labour.updateFrom(books);
+      houses.forEach(_keep);
+      return notifyListeners();
+    }
+    final before = labour.sheetById(id);
+    _changeSheets(() => labour.attendance.removeWhere((s) => s.id == id), before);
+  }
+
+  /// Applies [change] to the sheets unless it leaves someone who was on
+  /// [before] paid more than they earned; then shares the costs again.
+  void _changeSheets(VoidCallback change, AttendanceSheet? before) {
+    final saved = [...labour.attendance];
+    change();
+    final people = [
+      for (final w in before?.workers ?? const <PresentWorker>[]) (LabourKind.worker, w.workerId, w.name),
+      for (final c in before?.crews ?? const <Crew>[]) (LabourKind.contractor, c.contractorId, c.name),
+    ];
+    for (final (kind, id, name) in people) {
+      final paid = labour.paid(id);
+      if (paid > labour.earned(kind, id)) {
+        labour.attendance
+          ..clear()
+          ..addAll(saved);
+        throw ApiException('BELOW_PAID', '${MoneyText.full(paid)} is already paid to $name.');
+      }
+    }
+    _shareLabour();
+    notifyListeners();
+  }
+
+  /// Gives each house its share of the sheets naming it, as the server does.
+  void _shareLabour() {
+    for (final project in projects) {
+      project.labour
+        ..clear()
+        ..addAll([
+          for (final sheet in [...labour.attendance]..sort((a, b) => a.date.compareTo(b.date)))
+            if (sheet.houses.any((h) => h.bookingId == project.id)) LabourShare.of(sheet, project.id),
+        ]);
+    }
+  }
+
+  /// Pays a worker or contractor, up to what their attendance earned.
+  Future<void> addLabourPayment(LabourPayment payment) async {
+    final repository = _repository;
+    if (repository != null) return _books(repository.addLabourPayment(payment));
+    final due = labour.due(payment.kind, payment.targetId);
+    if (payment.amount > due) throw ApiException('MORE_THAN_DUE', 'More than the ${MoneyText.full(due)} due.');
+    labour.payments.add(payment);
+    notifyListeners();
+  }
+
   /// Sample work on Kiran Varma's house (booking b3), assigned to the
   /// demo Site Incharge.
   void _seed() {
@@ -466,12 +650,42 @@ class ConstructionController extends ChangeNotifier {
       ..progress = 60
       ..note = 'Ground floor walls done, first floor started';
 
-    project.workers.addAll(const [
-      Worker(id: 'w1', name: 'Raju', trade: WorkerTrade.mason, dailyWage: 900, phone: '9000012345'),
-      Worker(id: 'w2', name: 'Venkatesh', trade: WorkerTrade.mason, dailyWage: 900),
-      Worker(id: 'w3', name: 'Lakshmi', trade: WorkerTrade.helper, dailyWage: 600),
-      Worker(id: 'w4', name: 'Srinu', trade: WorkerTrade.barBender, dailyWage: 800),
+    labour.workers.addAll(const [
+      LabourWorker(id: 'w3', name: 'Lakshmi', trade: WorkerTrade.helper, dailyWage: 600),
+      LabourWorker(id: 'w1', name: 'Raju', trade: WorkerTrade.mason, dailyWage: 900, phone: '9000012345'),
+      LabourWorker(id: 'w4', name: 'Srinu', trade: WorkerTrade.barBender, dailyWage: 800),
+      LabourWorker(id: 'w2', name: 'Venkatesh', trade: WorkerTrade.mason, dailyWage: 900),
     ]);
+    labour.contractors.add(
+      const Contractor(id: 'c1', name: 'Sri Ganesh Centering', phone: '9000054321', work: 'Centering'),
+    );
+    PresentWorker present(String id) {
+      final w = labour.workerById(id)!;
+      return PresentWorker(workerId: w.id, name: w.name, trade: w.trade, wage: w.dailyWage);
+    }
+
+    AttendanceSheet day(String id, DateTime date, List<String> workers, [List<Crew> crews = const []]) => AttendanceSheet(
+      id: id,
+      siteId: booking.siteId,
+      siteName: booking.siteName,
+      date: date,
+      houses: [SheetHouse(bookingId: booking.id, plotNumber: booking.plotNumber, customerName: booking.customer.name)],
+      workers: [for (final w in workers) present(w)],
+      crews: crews,
+      markedBy: 'Suresh Reddy',
+    );
+    labour.attendance.addAll([
+      day('a1', DateTime(2026, 10, 20), ['w1', 'w2', 'w3']),
+      day('a2', DateTime(2026, 10, 21), ['w1', 'w2', 'w3', 'w4'], const [
+        Crew(contractorId: 'c1', name: 'Sri Ganesh Centering', members: 6, amount: 4800),
+      ]),
+      day('a3', DateTime(2026, 10, 22), ['w1', 'w3']),
+    ]);
+    labour.payments.addAll([
+      LabourPayment(id: 'lp1', kind: LabourKind.worker, targetId: 'w1', amount: 1800, date: DateTime(2026, 10, 21), method: PaymentMethod.cash),
+      LabourPayment(id: 'lp2', kind: LabourKind.worker, targetId: 'w3', amount: 1200, date: DateTime(2026, 10, 21), method: PaymentMethod.cash),
+    ]);
+    _shareLabour();
 
     project.dailyWork.addAll([
       DailyWork(
@@ -479,7 +693,6 @@ class ConstructionController extends ChangeNotifier {
         date: DateTime(2026, 10, 20),
         stageId: stages[2].id,
         description: 'Brickwork on ground floor east side',
-        workerIds: const ['w1', 'w2', 'w3'],
         updatedBy: 'Suresh Reddy',
       ),
       DailyWork(
@@ -487,7 +700,6 @@ class ConstructionController extends ChangeNotifier {
         date: DateTime(2026, 10, 21),
         stageId: stages[2].id,
         description: 'Ground floor walls completed, lintel steel tied',
-        workerIds: const ['w1', 'w2', 'w3', 'w4'],
         updatedBy: 'Suresh Reddy',
       ),
       DailyWork(
@@ -495,7 +707,6 @@ class ConstructionController extends ChangeNotifier {
         date: DateTime(2026, 10, 22),
         stageId: stages[2].id,
         description: 'First floor brickwork started',
-        workerIds: const ['w1', 'w3'],
         updatedBy: 'Suresh Reddy',
       ),
     ]);
@@ -564,22 +775,6 @@ class ConstructionController extends ChangeNotifier {
         amount: 160000,
         date: DateTime(2026, 10, 15),
         method: PaymentMethod.upi,
-      ),
-      ExpensePayment(
-        id: 'e4',
-        kind: ExpenseKind.worker,
-        targetId: 'w1',
-        amount: 1800,
-        date: DateTime(2026, 10, 21),
-        method: PaymentMethod.cash,
-      ),
-      ExpensePayment(
-        id: 'e5',
-        kind: ExpenseKind.worker,
-        targetId: 'w3',
-        amount: 1200,
-        date: DateTime(2026, 10, 21),
-        method: PaymentMethod.cash,
       ),
     ]);
   }

@@ -8,6 +8,8 @@ import { AppError } from '../common/app-error.js';
 import { amountOf, dayLabel, materialKey, roundQuantity, rupees } from '../common/materials.js';
 import { StockIssue } from '../godowns/godown.schema.js';
 import type { StockIssueDocument } from '../godowns/godown.schema.js';
+import { Attendance, shareOf, sheetTotal } from '../labour/labour.schema.js';
+import type { AttendanceDocument } from '../labour/labour.schema.js';
 import { toFileJson } from '../files/file.schema.js';
 import { FilesService } from '../files/files.service.js';
 import { User, UserRole } from '../users/user.schema.js';
@@ -16,7 +18,6 @@ import {
   AddDailyWorkDto,
   AddExpensePaymentDto,
   AddMaterialBillDto,
-  AddWorkerDto,
   SaveMaterialDto,
   UpdateStageDto,
 } from './dto/project.dto.js';
@@ -28,7 +29,6 @@ import {
   MaterialBill,
   MaterialReceipt,
   Project,
-  Worker,
 } from './project.schema.js';
 import type {
   DailyWorkDocument,
@@ -36,7 +36,6 @@ import type {
   MaterialBillDocument,
   MaterialDocument,
   ProjectDocument,
-  WorkerDocument,
 } from './project.schema.js';
 
 const notFound = (what = 'This project') =>
@@ -57,12 +56,12 @@ export class ProjectsService {
     @InjectModel(Project.name) private readonly projects: Model<Project>,
     @InjectModel(Booking.name) private readonly bookings: Model<Booking>,
     @InjectModel(User.name) private readonly users: Model<User>,
-    @InjectModel(Worker.name) private readonly workers: Model<Worker>,
     @InjectModel(DailyWork.name) private readonly dailyWork: Model<DailyWork>,
     @InjectModel(MaterialBill.name) private readonly bills: Model<MaterialBill>,
     @InjectModel(Material.name) private readonly materials: Model<Material>,
     @InjectModel(ExpensePayment.name) private readonly expenses: Model<ExpensePayment>,
     @InjectModel(StockIssue.name) private readonly issues: Model<StockIssue>,
+    @InjectModel(Attendance.name) private readonly attendance: Model<Attendance>,
     private readonly files: FilesService,
   ) {}
 
@@ -110,20 +109,11 @@ export class ProjectsService {
     return this.one(project);
   }
 
-  async addWorker(bookingId: string, dto: AddWorkerDto, me: UserDocument) {
-    const project = await this.find(bookingId, me);
-    await this.workers.create({ ...dto, phone: dto.phone ?? '', projectId: project._id });
-    return this.one(project);
-  }
-
-  /** A work update also starts its stage, and records attendance for wages. */
+  /** A work update also starts its stage. Attendance is marked by site, in labour. */
   async addDailyWork(bookingId: string, dto: AddDailyWorkDto, me: UserDocument) {
     const project = await this.find(bookingId, me);
     const stage = project.stages.id(dto.stageId);
     if (!stage) throw notFound('This stage');
-
-    const present = await this.workers.countDocuments({ _id: { $in: dto.workerIds }, projectId: project._id });
-    if (present !== new Set(dto.workerIds).size) throw conflict('UNKNOWN_WORKER', 'A selected worker is not on this site.');
 
     await this.connection.transaction(async (session) => {
       await this.dailyWork.create(
@@ -255,7 +245,7 @@ export class ProjectsService {
     return this.one(project);
   }
 
-  /** Pays wages or a material bill, up to what is due. */
+  /** Pays a material bill, up to what is due. */
   async addExpensePayment(bookingId: string, dto: AddExpensePaymentDto, me: UserDocument) {
     const project = await this.find(bookingId, me);
     await this.connection.transaction(async (session) => {
@@ -264,9 +254,7 @@ export class ProjectsService {
       await this.projects.updateOne({ _id: project._id }, { $inc: { revision: 1 } }, { session });
 
       const targetId = new Types.ObjectId(dto.targetId);
-      const owed = dto.kind === 'worker'
-        ? await this.wagesEarned(project._id, targetId, session)
-        : await this.materialAmount(project._id, targetId, session);
+      const owed = await this.materialAmount(project._id, targetId, session);
       const due = owed - (await this.paidTowards(project._id, dto.kind, targetId, session));
       if (dto.amountPaise > due) throw conflict('MORE_THAN_DUE', `More than the ${rupees(due)} due.`);
 
@@ -276,13 +264,6 @@ export class ProjectsService {
       );
     });
     return this.one(project);
-  }
-
-  private async wagesEarned(projectId: Types.ObjectId, workerId: Types.ObjectId, session: ClientSession) {
-    const worker = await this.workers.findOne({ _id: workerId, projectId }).session(session);
-    if (!worker) throw notFound('This worker');
-    const days = await this.dailyWork.countDocuments({ projectId, workerIds: workerId }).session(session);
-    return days * worker.dailyWagePaise;
   }
 
   private async materialAmount(projectId: Types.ObjectId, materialId: Types.ObjectId, session: ClientSession) {
@@ -313,13 +294,14 @@ export class ProjectsService {
   private async toJson(projects: ProjectDocument[]) {
     const ids = projects.map((project) => project._id);
     const child = { projectId: { $in: ids } };
-    const [bookings, workers, dailyWork, materials, bills, expenses, issues] = await Promise.all([
-      this.bookings.find({ _id: { $in: projects.map((project) => project.bookingId) } }),
-      this.workers.find(child).sort({ createdAt: 1 }),
+    const bookingIds = projects.map((project) => project.bookingId);
+    const [bookings, attendance, dailyWork, materials, bills, expenses, issues] = await Promise.all([
+      this.bookings.find({ _id: { $in: bookingIds } }),
+      this.attendance.find({ bookingIds: { $in: bookingIds } }).sort({ date: 1, createdAt: 1 }),
       this.dailyWork.find(child).sort({ createdAt: 1 }),
       this.materials.find(child).sort({ createdAt: 1 }),
       this.bills.find(child).sort({ createdAt: 1 }),
-      this.expenses.find(child).sort({ createdAt: 1 }),
+      this.expenses.find({ ...child, kind: 'material' }).sort({ createdAt: 1 }),
       this.issues.find(child).sort({ createdAt: 1 }),
     ]);
     const files = await this.files.findMany(bills.map((bill) => bill.fileId));
@@ -337,19 +319,23 @@ export class ProjectsService {
           progress: stage.progress,
           note: stage.note,
         })),
-        workers: workers.filter(mine).map((row: WorkerDocument) => ({
-          id: row.id as string,
-          name: row.name,
-          trade: row.trade,
-          dailyWagePaise: row.dailyWagePaise,
-          phone: row.phone,
-        })),
+        // This house's share of each attendance sheet naming it; wages are paid in labour.
+        labour: attendance
+          .filter((sheet) => sheet.bookingIds.some((id) => id.equals(project.bookingId)))
+          .map((sheet: AttendanceDocument) => ({
+            attendanceId: sheet.id as string,
+            date: sheet.date,
+            workers: sheet.workers.map((w) => w.name),
+            crews: sheet.crews.map((c) => ({ name: c.name, members: c.members })),
+            houses: sheet.bookingIds.length,
+            totalPaise: sheetTotal(sheet),
+            sharePaise: shareOf(sheet, project.bookingId),
+          })),
         dailyWork: dailyWork.filter(mine).map((row: DailyWorkDocument) => ({
           id: row.id as string,
           date: row.date,
           stageId: row.stageId.toString(),
           description: row.description,
-          workerIds: row.workerIds.map(String),
           updatedBy: row.updatedByName,
         })),
         materials: materials.filter(mine).map((row: MaterialDocument) => ({

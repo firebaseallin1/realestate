@@ -14,6 +14,7 @@ import type { Env } from './config/env.js';
 import { FilesModule } from './files/files.module.js';
 import { GodownsModule } from './godowns/godowns.module.js';
 import { HealthModule } from './health/health.module.js';
+import { LabourModule } from './labour/labour.module.js';
 import { LeadsModule } from './leads/leads.module.js';
 import { ProjectsModule } from './projects/projects.module.js';
 import { SitesModule } from './sites/sites.module.js';
@@ -41,6 +42,7 @@ import { UsersModule } from './users/users.module.js';
     CustomersModule,
     BillsModule,
     GodownsModule,
+    LabourModule,
   ],
   providers: [
     // Every route needs a signed-in user unless it is marked @Public().
