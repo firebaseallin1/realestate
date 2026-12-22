@@ -11,6 +11,7 @@ enum LeadSource {
   referral('Referral', Icons.handshake_outlined),
   socialMedia('Social Media', Icons.share_outlined),
   advertisement('Advertisement', Icons.campaign_outlined),
+  qrCode('QR Enquiry', Icons.qr_code_2_rounded),
   other('Other', Icons.more_horiz_rounded);
 
   const LeadSource(this.label, this.icon);

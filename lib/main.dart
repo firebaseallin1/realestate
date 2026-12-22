@@ -87,6 +87,8 @@ class _RealEstateAppState extends State<RealEstateApp> {
       darkTheme: AppTheme.darkTheme,
       initialRoute: AppRoutes.splash,
       routes: AppRoutes.routes,
+      onGenerateInitialRoutes: AppRoutes.initialRoutes,
+      onGenerateRoute: AppRoutes.generate,
       // Text size from Settings > Text, on top of the device's own setting.
       builder: (context, child) {
         final media = MediaQuery.of(context);

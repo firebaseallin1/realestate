@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../models/app_user.dart';
+import '../../../widgets/app_form_shell.dart';
 import '../../../widgets/app_button.dart';
 import '../../../widgets/app_dropdown.dart';
 import '../../../widgets/app_text_field.dart';
@@ -113,12 +114,9 @@ class _UserFormState extends State<UserForm> {
   Widget build(BuildContext context) {
     return Form(
       key: _formKey,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          // Title
-          Row(
+      child: AppFormFrame(
+        // Title
+        header: Row(
             children: [
               Container(
                 width: 44,
@@ -152,7 +150,7 @@ class _UserFormState extends State<UserForm> {
               ),
             ],
           ),
-          const SizedBox(height: 14),
+        children: [
 
           AppTextField(
             key: const ValueKey('user-name'),

@@ -109,7 +109,14 @@ interest?, budgetPaise?, notes, status, nextFollowUp?, ownerId, ownerName, follo
 note, status, nextDate?, byId, byName, addedAt}]`
 One lead per mobile number (`DUPLICATE_LEAD`). A follow-up sets the lead's status and next date;
 Won and Lost clear the next date. Sales Executives see their own leads; Admins see all.
-`customerId?, convertedAt?` are set when the lead is converted.
+`customerId?, convertedAt?` are set when the lead is converted. Source `qrCode` marks a lead sent by the visitor.
+
+**enquiryLinks**: `token (random, unique), ownerId, ownerName, siteId?, siteName, expiresAt, stoppedAt?, received`
+The address behind a Sales Executive's (or Admin's) enquiry QR code: `<web app>#/enquiry?t=<token>`. It works
+for 7 days; making a new one stops the old (one per user). Anyone with it may open `GET /enquiry/:token` and send
+`POST /enquiry/:token` without signing in (10 a minute per address); an expired or stopped code is `410 LINK_EXPIRED`.
+A sent form becomes a New lead for the code's owner, to follow up today; a mobile number already enquiring gets a
+note on its lead instead, without telling the visitor whose lead it is.
 
 **customers**: `name, mobile, mobileKey (unique), alternateMobile, email, address, occupation, notes,
 leadId?, source?, ownerId, ownerName`
@@ -204,6 +211,8 @@ GET /settings/theme (anyone, even signed out)   PUT /settings/theme (Admin): any
 POST   /bills/read  (reads an uploaded bill with Claude; saves nothing)
 GET    /leads                POST /leads               PATCH /leads/:id
 POST   /leads/:id/follow-ups  POST /leads/:id/convert
+GET    /leads/enquiry-link   POST /leads/enquiry-link  DELETE /leads/enquiry-link
+GET    /enquiry/:token       POST /enquiry/:token      (public: the QR code's form)
 POST   /files                GET  /files/:id/url
 GET    /reports/dashboard | /reports/inventory | /reports/locations
 ```

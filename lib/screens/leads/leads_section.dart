@@ -33,7 +33,16 @@ class LeadsSection extends StatefulWidget {
   final bool showOwner;
   final ValueChanged<Lead> onOpenLead;
 
-  const LeadsSection({super.key, required this.controller, required this.onOpenLead, this.showOwner = false});
+  /// Opens the enquiry QR code; hidden when null.
+  final VoidCallback? onShowEnquiryQr;
+
+  const LeadsSection({
+    super.key,
+    required this.controller,
+    required this.onOpenLead,
+    this.showOwner = false,
+    this.onShowEnquiryQr,
+  });
 
   @override
   State<LeadsSection> createState() => _LeadsSectionState();
@@ -62,10 +71,19 @@ class _LeadsSectionState extends State<LeadsSection> {
     final all = widget.controller.leads;
     final wide = Responsive.isWeb(context);
 
+    final onQr = widget.onShowEnquiryQr;
+    final qrCard = onQr == null ? null : _EnquiryQrCard(onPressed: onQr);
+
     if (all.isEmpty) {
-      return const EmptyNote(
-        icon: Icons.contact_phone_outlined,
-        text: 'No leads yet. Add one with New Lead when someone enquires.',
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          ?qrCard,
+          const EmptyNote(
+            icon: Icons.contact_phone_outlined,
+            text: 'No leads yet. Add one with New Lead when someone enquires, or let them scan your enquiry QR code.',
+          ),
+        ],
       );
     }
 
@@ -90,6 +108,7 @@ class _LeadsSectionState extends State<LeadsSection> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        ?qrCard,
         StatCardGrid(
           columns: wide ? 4 : 2,
           cards: [
@@ -267,6 +286,53 @@ class _LeadCard extends StatelessWidget {
           ],
         ),
       ],
+    );
+  }
+}
+
+/// Invites the user to show their enquiry QR code.
+class _EnquiryQrCard extends StatelessWidget {
+  final VoidCallback onPressed;
+
+  const _EnquiryQrCard({required this.onPressed});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 14),
+      padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
+      decoration: BoxDecoration(
+        color: AppColors.mint,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppColors.primary.withValues(alpha: 0.25)),
+      ),
+      child: Row(
+        children: [
+          Icon(Icons.qr_code_2_rounded, size: 30, color: AppColors.brandDeep),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Enquiry QR Code',
+                  style: AppTypography.bodyLarge.copyWith(color: AppColors.textPrimaryLight, fontWeight: FontWeight.w700),
+                ),
+                Text(
+                  'Visitors scan it and send their own details as a new lead.',
+                  style: AppTypography.bodySmall.copyWith(color: AppColors.textSecondaryLight),
+                ),
+              ],
+            ),
+          ),
+          TextButton.icon(
+            key: const ValueKey('enquiry-qr-open'),
+            onPressed: onPressed,
+            icon: const Icon(Icons.qr_code_rounded, size: 18),
+            label: const Text('Show QR'),
+          ),
+        ],
+      ),
     );
   }
 }

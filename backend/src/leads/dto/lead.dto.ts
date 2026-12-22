@@ -139,3 +139,60 @@ export class AddFollowUpDto {
   @IsDay()
   nextDate?: string | null;
 }
+
+/** An enquiry QR code, for one site's board or for any site. */
+export class NewEnquiryLinkDto {
+  @IsOptional()
+  @ValidateIf((dto: NewEnquiryLinkDto) => dto.siteId !== null)
+  @IsMongoId()
+  siteId?: string | null;
+}
+
+/** What a visitor fills in after scanning an enquiry QR code. */
+export class PublicEnquiryDto {
+  @Transform(trim)
+  @IsString()
+  @IsNotEmpty({ message: 'Please enter your name.' })
+  @MaxLength(150)
+  name: string;
+
+  @Transform(trim)
+  @IsString()
+  @Matches(/^(\+91)?[\s-]*(\d[\s-]*){10}$/, { message: 'Enter a 10-digit mobile number.' })
+  mobile: string;
+
+  @IsOptional()
+  @Transform(trim)
+  @ValidateIf((dto: PublicEnquiryDto) => !!dto.email)
+  @IsEmail({}, { message: 'Enter a valid email, or leave it empty.' })
+  @MaxLength(200)
+  email?: string;
+
+  @IsOptional()
+  @Transform(trim)
+  @IsString()
+  @MaxLength(200)
+  area?: string;
+
+  @IsOptional()
+  @ValidateIf((dto: PublicEnquiryDto) => dto.siteId !== null)
+  @IsMongoId()
+  siteId?: string | null;
+
+  @IsOptional()
+  @ValidateIf((dto: PublicEnquiryDto) => dto.interest !== null)
+  @IsIn(INTEREST_TYPES)
+  interest?: string | null;
+
+  @IsOptional()
+  @ValidateIf((dto: PublicEnquiryDto) => dto.budgetPaise !== null)
+  @IsInt()
+  @Min(0)
+  budgetPaise?: number | null;
+
+  @IsOptional()
+  @Transform(trim)
+  @IsString()
+  @MaxLength(1000)
+  notes?: string;
+}

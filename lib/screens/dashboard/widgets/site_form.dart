@@ -4,6 +4,7 @@ import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../core/utils/money_text.dart';
 import '../../../models/site.dart';
+import '../../../widgets/app_form_shell.dart';
 import '../../../widgets/app_button.dart';
 import '../../../widgets/app_dropdown.dart';
 import '../../../widgets/app_file_field.dart';
@@ -190,11 +191,11 @@ class _SiteFormState extends State<SiteForm> {
   Widget build(BuildContext context) {
     return Form(
       key: _formKey,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          // Title
+      child: AppFormFrame(
+        // Title and steps
+        header: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
           Row(
             children: [
               Expanded(
@@ -212,7 +213,9 @@ class _SiteFormState extends State<SiteForm> {
           ),
           const SizedBox(height: 4),
           _StepIndicator(onDetailsStep: _onDetailsStep),
-          const SizedBox(height: 16),
+          ],
+        ),
+        children: [
 
           if (_onDetailsStep) ..._buildDetailsStep() else ..._buildLandStep(),
           const SizedBox(height: 6),

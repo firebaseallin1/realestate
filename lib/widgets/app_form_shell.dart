@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+
 import '../core/theme/app_colors.dart';
 import '../core/theme/app_typography.dart';
 import '../core/utils/date_text.dart';
@@ -33,70 +34,91 @@ class AppFormShell extends StatelessWidget {
   Widget build(BuildContext context) {
     return Form(
       key: formKey,
-      child: Column(
+      child: AppFormFrame(
+        header: Row(
+          children: [
+            Container(
+              width: 44,
+              height: 44,
+              decoration: BoxDecoration(gradient: AppColors.brandGradient, borderRadius: BorderRadius.circular(12)),
+              child: Icon(icon, color: AppColors.pureWhite),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppTypography.displaySmall.copyWith(color: AppColors.textPrimaryLight),
+                  ),
+                  Text(
+                    subtitle,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppTypography.bodySmall.copyWith(color: AppColors.textMutedLight),
+                  ),
+                ],
+              ),
+            ),
+            IconButton(
+              tooltip: 'Close',
+              onPressed: () => Navigator.of(context).pop(),
+              icon: Icon(Icons.close_rounded, color: AppColors.textSecondaryLight),
+            ),
+          ],
+        ),
+        footer: Row(
+          children: [
+            Expanded(
+              child: AppButton.outline(text: 'Cancel', onPressed: () => Navigator.of(context).pop()),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: AppButton.primary(
+                key: submitKey,
+                text: submitLabel,
+                gradient: AppColors.brandGradient,
+                onPressed: onSubmit,
+              ),
+            ),
+          ],
+        ),
+        children: children,
+      ),
+    );
+  }
+}
+
+/// AppFormFrame keeps a form's [header] (title and close button) and
+/// [footer] in place while the [children] fields scroll between them. Inside
+/// something that already scrolls (unbounded height) it lays everything out
+/// in one column instead.
+class AppFormFrame extends StatelessWidget {
+  final Widget header;
+  final List<Widget> children;
+  final Widget? footer;
+
+  const AppFormFrame({super.key, required this.header, required this.children, this.footer});
+
+  @override
+  Widget build(BuildContext context) {
+    final body = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: children,
+    );
+    return LayoutBuilder(
+      builder: (context, box) => Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            children: [
-              Container(
-                width: 44,
-                height: 44,
-                decoration: BoxDecoration(
-                  gradient: AppColors.brandGradient,
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Icon(icon, color: AppColors.pureWhite),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: AppTypography.displaySmall.copyWith(color: AppColors.textPrimaryLight),
-                    ),
-                    Text(
-                      subtitle,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: AppTypography.bodySmall.copyWith(color: AppColors.textMutedLight),
-                    ),
-                  ],
-                ),
-              ),
-              IconButton(
-                tooltip: 'Close',
-                onPressed: () => Navigator.of(context).pop(),
-                icon: Icon(Icons.close_rounded, color: AppColors.textSecondaryLight),
-              ),
-            ],
-          ),
+          header,
           const SizedBox(height: 14),
-          ...children,
-          const SizedBox(height: 4),
-          Row(
-            children: [
-              Expanded(
-                child: AppButton.outline(
-                  text: 'Cancel',
-                  onPressed: () => Navigator.of(context).pop(),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: AppButton.primary(
-                  key: submitKey,
-                  text: submitLabel,
-                  gradient: AppColors.brandGradient,
-                  onPressed: onSubmit,
-                ),
-              ),
-            ],
-          ),
+          if (box.maxHeight.isFinite) Flexible(child: SingleChildScrollView(child: body)) else body,
+          if (footer case final footer?) ...[const SizedBox(height: 4), footer],
         ],
       ),
     );
@@ -109,12 +131,7 @@ class AppDateField extends StatelessWidget {
   final DateTime value;
   final ValueChanged<DateTime> onChanged;
 
-  const AppDateField({
-    super.key,
-    required this.label,
-    required this.value,
-    required this.onChanged,
-  });
+  const AppDateField({super.key, required this.label, required this.value, required this.onChanged});
 
   Future<void> _pick(BuildContext context) async {
     final picked = await showDatePicker(

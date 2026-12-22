@@ -6,6 +6,7 @@ import '../../../core/utils/date_text.dart';
 import '../../../core/utils/money_text.dart';
 import '../../../models/booking.dart';
 import '../../../models/site.dart';
+import '../../../widgets/app_form_shell.dart';
 import '../../../widgets/app_button.dart';
 import '../../../widgets/app_dropdown.dart';
 import '../../../widgets/app_text_field.dart';
@@ -410,12 +411,9 @@ class _BookingFormState extends State<BookingForm> {
 
     return Form(
       key: _formKey,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          // Title
-          Row(
+      child: AppFormFrame(
+        // Title
+        header: Row(
             children: [
               Container(
                 width: 44,
@@ -454,7 +452,7 @@ class _BookingFormState extends State<BookingForm> {
               ),
             ],
           ),
-          const SizedBox(height: 14),
+        children: [
 
           // 1. Site & plot (fixed once booked)
           if (editing == null) ...[

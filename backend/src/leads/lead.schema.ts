@@ -4,7 +4,7 @@ import type { HydratedDocument } from 'mongoose';
 import { BOOKING_TYPES } from '../bookings/booking.schema.js';
 
 // Same names as the app's enums.
-export const LEAD_SOURCES = ['walkIn', 'phoneCall', 'website', 'referral', 'socialMedia', 'advertisement', 'other'];
+export const LEAD_SOURCES = ['walkIn', 'phoneCall', 'website', 'referral', 'socialMedia', 'advertisement', 'qrCode', 'other'];
 export const LEAD_STATUSES = ['newLead', 'contacted', 'interested', 'siteVisit', 'negotiation', 'won', 'lost'];
 export const FOLLOW_UP_MODES = ['call', 'whatsApp', 'siteVisit', 'meeting', 'email'];
 

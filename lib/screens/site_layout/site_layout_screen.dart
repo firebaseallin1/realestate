@@ -142,7 +142,7 @@ class _SiteLayoutScreenState extends State<SiteLayoutScreen> {
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 520),
-              child: SingleChildScrollView(
+              child: Padding(
                 padding: const EdgeInsets.fromLTRB(22, 18, 22, 22),
                 child: form,
               ),
@@ -163,7 +163,7 @@ class _SiteLayoutScreenState extends State<SiteLayoutScreen> {
           data: AppTheme.lightTheme,
           child: Padding(
             padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
-            child: SingleChildScrollView(
+            child: Padding(
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 18),
               child: form,
             ),

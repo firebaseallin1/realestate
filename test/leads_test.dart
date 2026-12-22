@@ -5,9 +5,13 @@ import 'package:real_estate/core/controllers/lead_controller.dart';
 import 'package:real_estate/core/controllers/site_controller.dart';
 import 'package:real_estate/core/controllers/user_controller.dart';
 import 'package:real_estate/models/booking.dart';
+import 'package:real_estate/core/repositories/lead_repository.dart';
+import 'package:real_estate/core/routes/app_routes.dart';
 import 'package:real_estate/models/customer.dart';
+import 'package:real_estate/models/enquiry.dart';
 import 'package:real_estate/models/lead.dart';
 import 'package:real_estate/screens/dashboard/dashboard_screen.dart';
+import 'package:real_estate/screens/enquiry/enquiry_screen.dart';
 import 'package:real_estate/screens/leads/lead_detail_screen.dart';
 import 'package:real_estate/widgets/list_table_switcher.dart';
 
@@ -326,4 +330,123 @@ void main() {
     await _pump(tester, _desktop, 'incharge');
     expect(find.byKey(const ValueKey('menu-leads')), findsNothing);
   });
+
+  testWidgets('Sales make an enquiry QR code for a site, then stop it', (tester) async {
+    final leads = await _pump(tester, _phone, 'sales');
+    await _openLeads(tester);
+    await tester.tap(find.byKey(const ValueKey('enquiry-qr-open')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('enquiry-qr')), findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey('enquiry-site')));
+    await tester.pumpAndSettle();
+    final site = SiteController.test().sites.first;
+    await tester.tap(find.text(site.name).last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('enquiry-create')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('enquiry-qr')), findsOneWidget);
+    expect(find.text('For ${site.name}'), findsOneWidget);
+    final link = (await leads.enquiryLink())!;
+    expect(link.siteId, site.id);
+    expect(find.textContaining('#/enquiry?t=${link.token}'), findsOneWidget);
+    expect(link.expiresAt.difference(DateTime.now()).inDays, 6);
+
+    await tester.tap(find.byKey(const ValueKey('enquiry-stop')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('enquiry-qr')), findsNothing);
+    expect(await leads.enquiryLink(), isNull);
+  });
+
+  group('Enquiry form', () {
+    test('a QR link opens only the enquiry form', () {
+      expect(EnquiryLink.urlFor('abc', root: 'https://x.github.io/realestate/'), 'https://x.github.io/realestate/#/enquiry?t=abc');
+      final routes = AppRoutes.initialRoutes('/enquiry?t=abc');
+      expect(routes.map((r) => r.settings.name), ['/enquiry?t=abc']);
+      expect(AppRoutes.initialRoutes('/dashboard').map((r) => r.settings.name), ['/', '/dashboard']);
+      expect(AppRoutes.initialRoutes('/').map((r) => r.settings.name), ['/']);
+    });
+
+    Future<_FakeEnquiry> pumpForm(WidgetTester tester, _FakeEnquiry fake) async {
+      tester.view.physicalSize = _phone;
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpWidget(MaterialApp(home: EnquiryScreen(token: 'abc', repository: fake)));
+      await tester.pumpAndSettle();
+      return fake;
+    }
+
+    testWidgets('a visitor fills in their details and sends them', (tester) async {
+      final fake = await pumpForm(
+        tester,
+        _FakeEnquiry(const EnquiryFormInfo(contactName: 'Priya', sites: [EnquirySite(id: 's1', name: 'Green Meadows')])),
+      );
+      await tester.ensureVisible(find.byKey(const ValueKey('enquiry-submit')));
+      await tester.tap(find.byKey(const ValueKey('enquiry-submit')));
+      await tester.pumpAndSettle();
+      expect(fake.sent, isNull);
+      await tester.ensureVisible(find.byKey(const ValueKey('enquiry-name')));
+      expect(find.text('Please enter your name.'), findsOneWidget);
+
+      await tester.enterText(find.byKey(const ValueKey('enquiry-name')), 'Ravi Teja');
+      await tester.enterText(find.byKey(const ValueKey('enquiry-mobile')), '98480 22222');
+      await tester.ensureVisible(find.byKey(const ValueKey('enquiry-site')));
+      await tester.tap(find.byKey(const ValueKey('enquiry-site')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Green Meadows').last);
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byKey(const ValueKey('enquiry-interest-withConstruction')));
+      await tester.tap(find.byKey(const ValueKey('enquiry-interest-withConstruction')));
+      await tester.enterText(find.byKey(const ValueKey('enquiry-budget')), '40,00,000');
+      await tester.enterText(find.byKey(const ValueKey('enquiry-notes')), 'Call after 6pm');
+      await tester.ensureVisible(find.byKey(const ValueKey('enquiry-submit')));
+      await tester.tap(find.byKey(const ValueKey('enquiry-submit')));
+      await tester.pumpAndSettle();
+
+      final sent = fake.sent!;
+      expect(sent.toJson(), {
+        'name': 'Ravi Teja',
+        'mobile': '98480 22222',
+        'email': '',
+        'area': '',
+        'siteId': 's1',
+        'interest': 'withConstruction',
+        'budgetPaise': 400000000,
+        'notes': 'Call after 6pm',
+      });
+      expect(find.byKey(const ValueKey('enquiry-thanks')), findsOneWidget);
+      expect(find.textContaining('Priya from our team will call you soon'), findsOneWidget);
+    });
+
+    testWidgets('a code for one site asks no site; an expired code says so', (tester) async {
+      await pumpForm(tester, _FakeEnquiry(const EnquiryFormInfo(siteId: 's1', siteName: 'Green Meadows')));
+      expect(find.text('Enquiry for Green Meadows'), findsOneWidget);
+      expect(find.byKey(const ValueKey('enquiry-site')), findsNothing);
+
+      await pumpForm(tester, _FakeEnquiry(null));
+      expect(find.byKey(const ValueKey('enquiry-problem')), findsOneWidget);
+      expect(find.textContaining('has expired'), findsOneWidget);
+      expect(find.byKey(const ValueKey('enquiry-submit')), findsNothing);
+    });
+  });
+}
+
+/// The enquiry form's server: [info], or an expired code when null.
+class _FakeEnquiry extends EnquiryRepository {
+  _FakeEnquiry(this.info);
+
+  final EnquiryFormInfo? info;
+  EnquiryDetails? sent;
+
+  @override
+  Future<EnquiryFormInfo> fetchForm(String token) async =>
+      info ?? (throw const ApiException('LINK_EXPIRED', 'This enquiry form has expired. Please ask our team for a new QR code.'));
+
+  @override
+  Future<String> submit(String token, EnquiryDetails details) async {
+    sent = details;
+    return info?.contactName ?? '';
+  }
 }

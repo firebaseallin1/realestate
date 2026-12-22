@@ -19,7 +19,7 @@ Future<void> showAppForm(BuildContext context, Widget form) async {
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 560),
-            child: SingleChildScrollView(
+            child: Padding(
               padding: const EdgeInsets.fromLTRB(22, 18, 22, 22),
               child: form,
             ),
@@ -40,7 +40,7 @@ Future<void> showAppForm(BuildContext context, Widget form) async {
         data: AppTheme.lightTheme,
         child: Padding(
           padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
-          child: SingleChildScrollView(
+          child: Padding(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 18),
             child: form,
           ),

@@ -37,6 +37,7 @@ import '../construction/sections/godown_section.dart';
 import '../construction/sections/labour_section.dart';
 import '../leads/lead_detail_screen.dart';
 import '../leads/leads_section.dart';
+import '../leads/widgets/enquiry_qr_panel.dart';
 import '../leads/widgets/lead_form.dart';
 import '../settings/settings_section.dart';
 import '../site_layout/site_layout_screen.dart';
@@ -429,6 +430,22 @@ class _DashboardScreenState extends State<DashboardScreen> {
     );
   }
 
+  /// Shows the user's enquiry QR code; enquiries sent meanwhile are loaded
+  /// when it closes.
+  Future<void> _openEnquiryQr() async {
+    await _showForm(
+      EnquiryQrPanel(
+        controller: _leadController,
+        sites: _siteController.sites.where((s) => s.status != SiteStatus.completed).toList(),
+      ),
+    );
+    try {
+      await _leadController.load();
+    } catch (error) {
+      debugPrint('Could not refresh the leads: $error');
+    }
+  }
+
   /// Opens a lead with its follow-ups, as a full-screen dialog.
   void _openLead(Lead lead) {
     LeadDetailScreen.open(
@@ -642,7 +659,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
       case DashboardSection.appSettings:
         return SettingsSection(controller: _settingsController, themeController: widget.themeController);
       case DashboardSection.leads:
-        return LeadsSection(controller: _leadController, showOwner: user.role == UserRole.admin, onOpenLead: _openLead);
+        return LeadsSection(
+          controller: _leadController,
+          showOwner: user.role == UserRole.admin,
+          onOpenLead: _openLead,
+          onShowEnquiryQr: _openEnquiryQr,
+        );
       case DashboardSection.propertyUnits:
       case DashboardSection.customerHandover:
       case DashboardSection.inspection:

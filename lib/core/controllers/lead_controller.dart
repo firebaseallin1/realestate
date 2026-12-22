@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 
 import '../../models/booking.dart';
 import '../../models/customer.dart';
+import '../../models/enquiry.dart';
 import '../../models/lead.dart';
 import '../api/api_client.dart';
 import '../repositories/lead_repository.dart';
@@ -137,6 +138,36 @@ class LeadController extends ChangeNotifier {
     );
     customers.keep(customer);
     _keep(lead.convertedTo(customer.id, customer.createdAt));
+  }
+
+  EnquiryLink? _sampleLink;
+
+  /// The user's enquiry QR code that still works, if any.
+  Future<EnquiryLink?> enquiryLink() async {
+    final repository = _repository;
+    if (repository != null) return repository.fetchEnquiryLink();
+    final link = _sampleLink;
+    return link != null && link.expiresAt.isAfter(DateTime.now()) ? link : null;
+  }
+
+  /// A new enquiry QR code for 7 days, for [siteId] or any site. The old
+  /// code stops working.
+  Future<EnquiryLink> newEnquiryLink({String? siteId, String siteName = ''}) async {
+    final repository = _repository;
+    if (repository != null) return repository.newEnquiryLink(siteId);
+    return _sampleLink = EnquiryLink(
+      token: 'sample-${_nextId++}',
+      siteId: siteId,
+      siteName: siteName,
+      expiresAt: DateTime.now().add(const Duration(days: 7)),
+    );
+  }
+
+  /// Stops the user's enquiry QR code at once.
+  Future<void> stopEnquiryLink() async {
+    final repository = _repository;
+    if (repository != null) return repository.stopEnquiryLink();
+    _sampleLink = null;
   }
 
   /// The same mobile number may belong to only one lead, as on the server.

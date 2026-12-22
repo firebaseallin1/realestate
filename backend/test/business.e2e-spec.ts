@@ -1219,6 +1219,61 @@ describe('Sites, bookings and construction', () => {
       expect(body.followUps).toHaveLength(1);
     });
 
+    it('an enquiry QR code turns a visitor\'s details into a lead for its owner, for 7 days', async () => {
+      const site = await newSite();
+      const other = await newSite({ name: 'Lake View' });
+      const open = (url: string) => http.get(`/api/v1/enquiry/${url}`);
+      const send = (url: string, body: object) => http.post(`/api/v1/enquiry/${url}`).send(body);
+
+      expect((await as('sales').get('/leads/enquiry-link').expect(200)).body).toEqual({ link: null });
+      for (const who of ['manager', 'incharge']) await as(who).post('/leads/enquiry-link').expect(403);
+
+      // A code for any site lists the sites to choose from.
+      const first = (await as('sales').post('/leads/enquiry-link', {}).expect(201)).body.link;
+      expect(first).toMatchObject({ siteId: null, received: 0 });
+      const days = (new Date(first.expiresAt).getTime() - Date.now()) / 86_400_000;
+      expect(days).toBeGreaterThan(6.9);
+      const form = (await open(first.token).expect(200)).body;
+      expect(form).toMatchObject({ siteId: null, contactName: 'sales name' });
+      expect(form.sites.map((s: { name: string }) => s.name)).toEqual(['Green Meadows', 'Lake View']);
+
+      // A code for one site's board: making it stops the first.
+      const board = (await as('sales').post('/leads/enquiry-link', { siteId: site.id }).expect(201)).body.link;
+      expect((await open(first.token).expect(410)).body.code).toBe('LINK_EXPIRED');
+      expect((await as('sales').get('/leads/enquiry-link').expect(200)).body.link.token).toBe(board.token);
+      expect((await open(board.token).expect(200)).body).toMatchObject({ siteName: 'Green Meadows', sites: [] });
+
+      // No sign-in needed to send; details are checked.
+      await send(board.token, { name: 'Ravi', mobile: '12' }).expect(400);
+      const visitor = { name: 'Ravi Teja', mobile: '98480 22222', area: 'MVP Colony', interest: 'withConstruction', budgetPaise: 40_00_000_00, notes: 'Call after 6pm', siteId: other.id };
+      expect((await send(board.token, visitor).expect(200)).body).toEqual({ received: true, contactName: 'sales name' });
+
+      const leads = (await as('sales').get('/leads').expect(200)).body.items;
+      expect(leads).toHaveLength(1);
+      // The board's site wins over the one picked.
+      expect(leads[0]).toMatchObject({ name: 'Ravi Teja', source: 'qrCode', status: 'newLead', siteName: 'Green Meadows', interest: 'withConstruction', budgetPaise: 40_00_000_00, notes: 'Call after 6pm', ownerName: 'sales name' });
+      expect(leads[0].nextFollowUp).not.toBeNull();
+      expect((await as('sales2').get('/leads').expect(200)).body.items).toHaveLength(0);
+
+      // The same person again: a note on their lead, not a second lead.
+      await send(board.token, { name: 'Ravi', mobile: '+91 98480-22222', notes: 'Prefer east facing' }).expect(200);
+      const again = (await as('sales').get('/leads').expect(200)).body.items;
+      expect(again).toHaveLength(1);
+      expect(again[0].notes).toContain('Enquired again by QR code');
+      expect(again[0].notes).toContain('Prefer east facing');
+      expect((await as('sales').get('/leads/enquiry-link').expect(200)).body.link.received).toBe(2);
+
+      // Stopped or past its 7 days, the form no longer opens.
+      expect((await as('sales').delete('/leads/enquiry-link').expect(200)).body).toEqual({ link: null });
+      await open(board.token).expect(410);
+      await send(board.token, visitor).expect(410);
+      const late = (await as('sales2').post('/leads/enquiry-link', {}).expect(201)).body.link;
+      const { EnquiryLink } = await import('../src/leads/enquiry-link.schema.js');
+      await app.get<Connection>(getConnectionToken()).model(EnquiryLink.name).updateOne({ token: late.token }, { expiresAt: new Date(Date.now() - 1000) });
+      await open(late.token).expect(410);
+      await open('not-a-real-code').expect(410);
+    });
+
     it('converts a lead into a customer once, with the details added', async () => {
       const id = (await as('sales').post('/leads', { ...lead, email: 'suresh@example.com' }).expect(201)).body.id;
       const url = `/leads/${id}/convert`;
