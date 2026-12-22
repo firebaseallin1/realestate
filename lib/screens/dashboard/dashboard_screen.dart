@@ -63,6 +63,7 @@ import 'views/dashboard_mobile_view.dart';
 import 'views/dashboard_web_view.dart';
 import 'widgets/dashboard_notifications.dart';
 import 'widgets/dashboard_section.dart';
+import 'widgets/lead_pulse_panel.dart';
 import 'widgets/lead_reminders.dart';
 import 'widgets/location_form.dart';
 import 'widgets/site_form.dart';
@@ -675,15 +676,39 @@ class _DashboardScreenState extends State<DashboardScreen> {
             ? LeadReminder.fromLeads(_leadController.leads, leadToday())
             : const <LeadReminder>[];
         if (reminders.isEmpty) return home;
+        final gap = wide ? 16.0 : 12.0;
+        final list = LeadRemindersPanel(
+          reminders: reminders,
+          onOpenLead: _openLead,
+          onViewAll: () => _changeSection(DashboardSection.leads),
+        );
+        final pulse = LeadPulsePanel(
+          reminders: reminders,
+          leads: _leadController.leads,
+          onViewAll: () => _changeSection(DashboardSection.leads),
+        );
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            LeadRemindersPanel(
-              reminders: reminders,
-              onOpenLead: _openLead,
-              onViewAll: () => _changeSection(DashboardSection.leads),
+            // Side by side when there is room, the pulse below on phones.
+            LayoutBuilder(
+              builder: (context, constraints) => constraints.maxWidth >= 820
+                  ? IntrinsicHeight(
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Expanded(flex: 3, child: list),
+                          SizedBox(width: gap),
+                          Expanded(flex: 2, child: pulse),
+                        ],
+                      ),
+                    )
+                  : Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [list, SizedBox(height: gap), pulse],
+                    ),
             ),
-            SizedBox(height: wide ? 16 : 12),
+            SizedBox(height: gap),
             home,
           ],
         );
