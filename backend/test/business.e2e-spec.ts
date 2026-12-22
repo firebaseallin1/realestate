@@ -490,6 +490,39 @@ describe('Sites, bookings and construction', () => {
       // Nothing paid at booking is fine too.
       expect((await onLoan('41', []).expect(201)).body.payments).toHaveLength(0);
     });
+    it('keeps the house details of a With Construction booking, for sales and site staff', async () => {
+      const site = await newSite();
+      const house = {
+        ratePerSqftPaise: 210_000,
+        builtUpSqft: 1450.5,
+        floors: 'G+1',
+        houseType: '3 BHK',
+        specification: 'standard',
+        startDate: '2026-12-01',
+        handoverDate: '2027-09-30',
+        notes: ' Vastu east entrance ',
+      };
+      const bad = await as('sales').post('/bookings', { ...withHouse(site.id), house: { ...house, handoverDate: '2026-11-01' } }).expect(400);
+      expect(bad.body.code).toBe('INVALID_DATES');
+      await as('sales').post('/bookings', { ...withHouse(site.id), house: { ...house, specification: 'gold' } }).expect(400);
+
+      const { body: booking } = await as('sales').post('/bookings', { ...withHouse(site.id), house }).expect(201);
+      expect(booking.house).toEqual({ ...house, notes: 'Vastu east entrance' });
+      // A plot-only booking never keeps house details.
+      const plot = (await as('sales').post('/bookings', { ...plotOnly(site.id, '3'), house }).expect(201)).body;
+      expect(plot.house).toBeNull();
+
+      await as('admin').post(`/bookings/${booking.id}/approve`).expect(200);
+      expect((await project(booking.id)).booking.house).toMatchObject({ builtUpSqft: 1450.5, floors: 'G+1' });
+
+      // An edit can change them; leaving them out keeps them.
+      const plans = withHouse(site.id).plans;
+      const kept = (await as('sales').patch(`/bookings/${booking.id}`, { customer, plans }).expect(200)).body;
+      expect(kept.house.houseType).toBe('3 BHK');
+      const changed = (await as('sales').patch(`/bookings/${booking.id}`, { customer, plans, house: { ...house, floors: 'G+2' } }).expect(200)).body;
+      expect(changed.house.floors).toBe('G+2');
+    });
+
   });
 
   describe('payments', () => {

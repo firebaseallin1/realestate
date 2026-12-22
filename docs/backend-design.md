@@ -57,7 +57,11 @@ then cannot overwrite an admin saving the layout at the same moment. Unique on `
 
 **bookings**: `siteId, siteName, plotId?, plotNumber, plotKey, plotSize?, facing?, customer {name,
 mobile, email, address}, type, plans [{part, valuePaise, mode, loan {bankName, amountPaise,
-reference, status}}], status, live, bookedOn, bookedById, bookedByName, totalPaidPaise`
+reference, status}}], house?, status, live, bookedOn, bookedById, bookedByName, totalPaidPaise`
+`house` (With Construction only): `{ratePerSqftPaise?, builtUpSqft?, floors, houseType, specification?
+(basic | standard | premium), startDate?, handoverDate?, notes}`. The app fills the construction value
+from rate × area, and it can be typed over. Handover before start is refused (`INVALID_DATES`). An
+edit that leaves `house` out keeps it; site staff get it with the project's booking.
 
 **payments**: `bookingId, part, amountPaise, date, method, reference, createdBy`
 These are separate from the booking so that each is an auditable record and Recent Payments can

@@ -132,6 +132,16 @@ class BookingController extends ChangeNotifier {
         status: BookingStatus.approved,
         bookedOn: DateTime(2026, 8, 20),
         bookedBy: 'Priya Sharma',
+        house: HouseDetails(
+          ratePerSqft: 2000,
+          builtUpSqft: 2000,
+          floors: 'G+1',
+          houseType: '3 BHK',
+          specification: HouseSpec.standard,
+          startDate: DateTime(2026, 9, 1),
+          handoverDate: DateTime(2027, 6, 30),
+          notes: 'West-facing entrance, car parking under the stairs.',
+        ),
       ),
     ]);
     _nextId = _bookings.length + 1;

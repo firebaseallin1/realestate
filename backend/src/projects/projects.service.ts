@@ -433,6 +433,8 @@ export class ProjectsService {
       bookedOn: booking.bookedOn,
       bookedBy: booking.bookedByName,
       plans: booking.plans.map((plan) => ({ part: plan.part, valuePaise: plan.valuePaise, mode: plan.mode })),
+      // What is being built, so site staff know the brief.
+      house: booking.house ?? null,
     };
   }
 }

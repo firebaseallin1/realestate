@@ -14,6 +14,7 @@ import '../../widgets/list_table_switcher.dart';
 import '../dashboard/widgets/report_table.dart';
 import 'widgets/booking_form.dart';
 import 'widgets/booking_widgets.dart';
+import 'widgets/house_details_view.dart';
 import 'widgets/payment_form.dart';
 
 /// BookingDetailScreen is one booking in full: customer and plot, each
@@ -210,6 +211,10 @@ class _BookingDetailScreenState extends State<BookingDetailScreen> {
               _SummaryCard(booking: booking),
               const SizedBox(height: 14),
               _DetailsCard(booking: booking),
+              if (booking.house case final house? when !house.isEmpty) ...[
+                const SizedBox(height: 14),
+                _HouseCard(house: house),
+              ],
             ],
           ),
         ),
@@ -244,6 +249,10 @@ class _BookingDetailScreenState extends State<BookingDetailScreen> {
         _PaymentsCard(booking: booking),
         const SizedBox(height: 12),
         _DetailsCard(booking: booking),
+        if (booking.house case final house? when !house.isEmpty) ...[
+          const SizedBox(height: 12),
+          _HouseCard(house: house),
+        ],
       ],
     );
   }
@@ -633,6 +642,17 @@ class _DetailsCard extends StatelessWidget {
       ),
     );
   }
+}
+
+/// What is being built.
+class _HouseCard extends StatelessWidget {
+  final HouseDetails house;
+
+  const _HouseCard({required this.house});
+
+  @override
+  Widget build(BuildContext context) =>
+      _Card(title: 'House Details', icon: Icons.home_work_outlined, child: HouseDetailsView(house: house));
 }
 
 /// One part (plot or construction): value, mode, loan and paid so far.

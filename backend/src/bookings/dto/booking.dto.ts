@@ -6,11 +6,13 @@ import {
   IsIn,
   IsInt,
   IsMongoId,
+  IsNumber,
   IsNotEmpty,
   IsOptional,
   IsString,
   Matches,
   MaxLength,
+  Max,
   Min,
   ValidateNested,
 } from 'class-validator';
@@ -18,6 +20,7 @@ import { IsDay, trim } from '../../common/validators.js';
 import { PLOT_FACINGS } from '../../sites/site.schema.js';
 import {
   BOOKING_TYPES,
+  HOUSE_SPECS,
   LOAN_STATUSES,
   MANUAL_LOAN_STATUSES,
   PAYMENT_METHODS,
@@ -88,6 +91,49 @@ class PlanDto {
   loan?: LoanDto | null;
 }
 
+export class HouseDetailsDto {
+  @IsOptional()
+  @IsInt()
+  @Min(1, { message: 'Enter the rate per sq.ft.' })
+  ratePerSqftPaise?: number | null;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(1, { message: 'Enter the built-up area.' })
+  @Max(1_000_000)
+  builtUpSqft?: number | null;
+
+  @IsOptional()
+  @Transform(trim)
+  @IsString()
+  @MaxLength(20)
+  floors?: string;
+
+  @IsOptional()
+  @Transform(trim)
+  @IsString()
+  @MaxLength(40)
+  houseType?: string;
+
+  @IsOptional()
+  @IsIn(HOUSE_SPECS)
+  specification?: string | null;
+
+  @IsOptional()
+  @IsDay()
+  startDate?: string | null;
+
+  @IsOptional()
+  @IsDay()
+  handoverDate?: string | null;
+
+  @IsOptional()
+  @Transform(trim)
+  @IsString()
+  @MaxLength(1000)
+  notes?: string;
+}
+
 export class CreateBookingDto {
   @IsMongoId()
   siteId: string;
@@ -126,6 +172,12 @@ export class CreateBookingDto {
   @ValidateNested({ each: true })
   @Type(() => PlanDto)
   plans: PlanDto[];
+
+  /** What is being built; With Construction bookings only. */
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => HouseDetailsDto)
+  house?: HouseDetailsDto | null;
 
   /**
    * What the customer paid at booking, by purpose (plot or construction).
@@ -177,4 +229,10 @@ export class UpdateBookingDto {
   @ValidateNested({ each: true })
   @Type(() => PlanDto)
   plans: PlanDto[];
+
+  /** Left out keeps the house details as they are. */
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => HouseDetailsDto)
+  house?: HouseDetailsDto | null;
 }

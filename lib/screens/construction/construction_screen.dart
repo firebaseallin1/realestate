@@ -15,6 +15,7 @@ import '../../widgets/app_form_sheet.dart';
 import '../../widgets/full_screen_dialog.dart';
 import '../../widgets/list_table_switcher.dart';
 import '../booking/widgets/booking_widgets.dart';
+import '../booking/widgets/house_details_view.dart';
 import '../dashboard/widgets/dashboard_panel.dart';
 import '../dashboard/widgets/dashboard_stats.dart';
 import '../dashboard/widgets/report_table.dart';
@@ -431,6 +432,14 @@ class _ConstructionScreenState extends State<ConstructionScreen> with SingleTick
                     icon: Icons.timeline_rounded,
                     color: AppColors.primary,
                   ),
+                  if (booking.house case final house? when house.summary.isNotEmpty)
+                    BookingChip(label: house.summary, icon: Icons.home_work_outlined, color: AppColors.brandDeep),
+                  if (booking.house?.handoverDate case final handover?)
+                    BookingChip(
+                      label: 'Handover ${DateText.shortDate(handover)}',
+                      icon: Icons.key_outlined,
+                      color: AppColors.success,
+                    ),
                   BookingChip(
                     label: 'Spent ${MoneyText.short(project.totalCost)} of ${MoneyText.short(project.budget)}',
                     icon: Icons.account_balance_wallet_outlined,
@@ -491,7 +500,29 @@ class _ConstructionScreenState extends State<ConstructionScreen> with SingleTick
     final tools = _toolsFor(project, tab);
     switch (tab) {
       case ConstructionTab.stages:
-        return _StagesTab(project: project, onEdit: (stage) => _editStage(project, stage));
+        final house = project.booking.house;
+        final stages = _StagesTab(project: project, onEdit: (stage) => _editStage(project, stage));
+        if (house == null || house.isEmpty) return stages;
+        // The brief from the booking, beside the stages.
+        final brief = DashboardPanel(
+          key: const ValueKey('house-brief'),
+          title: 'House Details',
+          subtitle: 'From the booking',
+          child: HouseDetailsView(house: house),
+        );
+        return wide
+            ? Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(flex: 3, child: stages),
+                  const SizedBox(width: 16),
+                  Expanded(flex: 2, child: brief),
+                ],
+              )
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [brief, const SizedBox(height: 12), stages],
+              );
       case ConstructionTab.dailyWork:
         return _DailyWorkTab(project: project, tools: tools);
       case ConstructionTab.labour:

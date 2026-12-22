@@ -205,6 +205,94 @@ class Customer {
 
 /// Booking is one plot booked for a customer, with its payment plans
 /// (plot, and construction when chosen) and the payments received.
+/// The finish a house is built to.
+enum HouseSpec {
+  basic('Basic'),
+  standard('Standard'),
+  premium('Premium');
+
+  const HouseSpec(this.label);
+
+  final String label;
+}
+
+/// What is being built for a With Construction booking: the area and rate
+/// the construction value comes from, and the brief for the site team.
+class HouseDetails {
+  final double? ratePerSqft;
+  final double? builtUpSqft;
+
+  /// e.g. "G+1".
+  final String floors;
+
+  /// e.g. "3 BHK".
+  final String houseType;
+  final HouseSpec? specification;
+  final DateTime? startDate;
+  final DateTime? handoverDate;
+  final String notes;
+
+  const HouseDetails({
+    this.ratePerSqft,
+    this.builtUpSqft,
+    this.floors = '',
+    this.houseType = '',
+    this.specification,
+    this.startDate,
+    this.handoverDate,
+    this.notes = '',
+  });
+
+  static const floorOptions = ['G', 'G+1', 'G+2', 'G+3', 'G+4'];
+  static const typeOptions = ['1 BHK', '2 BHK', '3 BHK', '4 BHK', 'Duplex', 'Villa', 'Commercial'];
+
+  factory HouseDetails.fromJson(Map<String, dynamic> json) => HouseDetails(
+    ratePerSqft: json['ratePerSqftPaise'] == null ? null : fromPaise(json['ratePerSqftPaise'] as num),
+    builtUpSqft: (json['builtUpSqft'] as num?)?.toDouble(),
+    floors: json['floors'] as String? ?? '',
+    houseType: json['houseType'] as String? ?? '',
+    specification: json['specification'] == null ? null : HouseSpec.values.byName(json['specification'] as String),
+    startDate: json['startDate'] == null ? null : dayFromJson(json['startDate'] as String),
+    handoverDate: json['handoverDate'] == null ? null : dayFromJson(json['handoverDate'] as String),
+    notes: json['notes'] as String? ?? '',
+  );
+
+  Map<String, dynamic> toJson() => {
+    'ratePerSqftPaise': ratePerSqft == null ? null : toPaise(ratePerSqft!),
+    'builtUpSqft': builtUpSqft,
+    'floors': floors,
+    'houseType': houseType,
+    'specification': specification?.name,
+    'startDate': startDate == null ? null : dayToJson(startDate!),
+    'handoverDate': handoverDate == null ? null : dayToJson(handoverDate!),
+    'notes': notes,
+  };
+
+  /// Rate × area, when both are known.
+  double? get estimate =>
+      ratePerSqft == null || builtUpSqft == null ? null : (ratePerSqft! * builtUpSqft!).roundToDouble();
+
+  bool get isEmpty =>
+      ratePerSqft == null &&
+      builtUpSqft == null &&
+      floors.isEmpty &&
+      houseType.isEmpty &&
+      specification == null &&
+      startDate == null &&
+      handoverDate == null &&
+      notes.isEmpty;
+
+  /// "1,450 sq.ft · G+1 · 3 BHK · Standard".
+  String get summary => [
+    if (builtUpSqft != null) '${_plain(builtUpSqft!)} sq.ft',
+    if (floors.isNotEmpty) floors,
+    if (houseType.isNotEmpty) houseType,
+    if (specification != null) specification!.label,
+  ].join(' · ');
+
+  static String _plain(double v) => v == v.roundToDouble() ? v.round().toString() : v.toString();
+}
+
 class Booking {
   final String id;
   final String siteId;
@@ -223,6 +311,9 @@ class Booking {
   final DateTime bookedOn;
   final String bookedBy;
 
+  /// What is being built; With Construction bookings only.
+  final HouseDetails? house;
+
   const Booking({
     required this.id,
     required this.siteId,
@@ -238,6 +329,7 @@ class Booking {
     this.status = BookingStatus.pending,
     required this.bookedOn,
     required this.bookedBy,
+    this.house,
   });
 
   factory Booking.fromJson(Map<String, dynamic> json) => Booking(
@@ -260,12 +352,14 @@ class Booking {
         status: BookingStatus.values.byName(json['status'] as String),
         bookedOn: dayFromJson(json['bookedOn'] as String),
         bookedBy: json['bookedBy'] as String,
+        house: json['house'] == null ? null : HouseDetails.fromJson(json['house'] as Map<String, dynamic>),
       );
 
   /// What can be corrected on an approved booking.
   Map<String, dynamic> toUpdateJson() => {
         'customer': customer.toJson(),
         'plans': [for (final plan in plans) plan.toJson()],
+        if (type == BookingType.withConstruction) 'house': house?.toJson(),
       };
 
   /// What the server needs to raise a booking. It adds the date and who booked.
@@ -278,6 +372,7 @@ class Booking {
         'customer': customer.toJson(),
         'type': type.name,
         'plans': [for (final plan in plans) plan.toJson()],
+        if (type == BookingType.withConstruction && house != null) 'house': house!.toJson(),
         if (payments.isNotEmpty) 'initialPayments': [for (final payment in payments) payment.toJson()],
       };
 
@@ -319,6 +414,7 @@ class Booking {
     Customer? customer,
     List<PaymentPlan>? plans,
     List<PaymentEntry>? payments,
+    HouseDetails? house,
   }) {
     return Booking(
       id: id,
@@ -335,6 +431,7 @@ class Booking {
       status: status ?? this.status,
       bookedOn: bookedOn,
       bookedBy: bookedBy,
+      house: house ?? this.house,
     );
   }
 }

@@ -168,7 +168,17 @@ void main() {
       await _tap(tester, find.byKey(const ValueKey('plot-mode-loan')));
       await _type(tester, 'plot-loan-bank', 'SBI');
       await _type(tester, 'plot-loan-amount', '1000000');
-      await _type(tester, 'construction-value', '3000000');
+      // Rate × built-up area fills in the construction value.
+      await _type(tester, 'house-rate', '2000');
+      await _type(tester, 'house-area', '1500');
+      final value = find.descendant(of: find.byKey(const ValueKey('construction-value')), matching: find.byType(TextFormField));
+      expect(tester.widget<TextFormField>(value).controller!.text, '3000000');
+      expect(find.byKey(const ValueKey('construction-basis')), findsOneWidget);
+      await _tap(tester, find.byKey(const ValueKey('house-floors')));
+      await tester.tap(find.text('G+1').last);
+      await tester.pumpAndSettle();
+      await _tap(tester, find.byKey(const ValueKey('house-spec-premium')));
+      await _type(tester, 'house-notes', 'Extra bathroom upstairs');
       expect(find.text('₹45,00,000'), findsOneWidget);
 
       await _tap(tester, find.byKey(const ValueKey('booking-submit')));
@@ -186,6 +196,11 @@ void main() {
       expect(booking.plans.length, 2);
       expect(booking.plan(PaymentPart.plot)!.loan!.bankName, 'SBI');
       expect(booking.plan(PaymentPart.construction)!.mode, PaymentMode.fullPayment);
+      expect(booking.plan(PaymentPart.construction)!.value, 3000000);
+      final house = booking.house!;
+      expect((house.ratePerSqft, house.builtUpSqft, house.floors), (2000, 1500, 'G+1'));
+      expect(house.specification, HouseSpec.premium);
+      expect(house.notes, 'Extra bathroom upstairs');
       expect(booking.status, BookingStatus.pending);
       expect(setup.sites.siteById('s7')!.bookedUnits, s7Booked + 1);
 
@@ -197,6 +212,7 @@ void main() {
       await _tap(tester, find.byKey(ValueKey('booking-${booking.id}')));
       expect(find.byType(BookingDetailScreen), findsOneWidget);
       expect(find.text('SBI'), findsOneWidget);
+      expect(find.byKey(const ValueKey('house-details')), findsOneWidget);
 
       await _tap(tester, find.byKey(const ValueKey('record-payment')));
       await _type(tester, 'payment-amount', '20,00,000');

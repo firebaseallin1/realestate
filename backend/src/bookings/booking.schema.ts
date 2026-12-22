@@ -10,6 +10,7 @@ export const LOAN_STATUSES = ['applied', 'sanctioned', 'partlyDisbursed', 'disbu
 /** Statuses set by hand; the disbursed ones follow loan disbursement payments. */
 export const MANUAL_LOAN_STATUSES = ['applied', 'sanctioned'];
 export const PAYMENT_METHODS = ['cash', 'upi', 'cheque', 'bankTransfer', 'loanDisbursement'];
+export const HOUSE_SPECS = ['basic', 'standard', 'premium'];
 
 @Schema({ _id: false })
 class Customer {
@@ -39,6 +40,36 @@ class Loan {
 
   @Prop({ type: String, enum: LOAN_STATUSES, default: 'applied' })
   status: string;
+}
+
+/** What is being built, for a With Construction booking. */
+@Schema({ _id: false })
+export class HouseDetails {
+  @Prop({ type: Number, default: null })
+  ratePerSqftPaise: number | null;
+
+  @Prop({ type: Number, default: null })
+  builtUpSqft: number | null;
+
+  /** e.g. "G+1". */
+  @Prop({ type: String, default: '' })
+  floors: string;
+
+  /** e.g. "3 BHK" or "Villa". */
+  @Prop({ type: String, default: '' })
+  houseType: string;
+
+  @Prop({ type: String, enum: [...HOUSE_SPECS, null], default: null })
+  specification: string | null;
+
+  @Prop({ type: String, default: null })
+  startDate: string | null;
+
+  @Prop({ type: String, default: null })
+  handoverDate: string | null;
+
+  @Prop({ type: String, default: '' })
+  notes: string;
 }
 
 @Schema({ _id: false })
@@ -88,6 +119,9 @@ export class Booking {
 
   @Prop({ type: [SchemaFactory.createForClass(PaymentPlan)], required: true })
   plans: PaymentPlan[];
+
+  @Prop({ type: SchemaFactory.createForClass(HouseDetails), default: null })
+  house: HouseDetails | null;
 
   @Prop({ type: String, required: true, enum: ['pending', 'approved', 'rejected'], default: 'pending' })
   status: string;

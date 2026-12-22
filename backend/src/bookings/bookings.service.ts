@@ -9,14 +9,32 @@ import { SitesService } from '../sites/sites.service.js';
 import type { PlotStatus } from '../sites/site.schema.js';
 import type { UserDocument } from '../users/user.schema.js';
 import { Booking, Payment } from './booking.schema.js';
-import type { BookingDocument, PaymentDocument } from './booking.schema.js';
-import { AddPaymentDto, CreateBookingDto, UpdateBookingDto, UpdateLoanStatusDto } from './dto/booking.dto.js';
+import type { BookingDocument, HouseDetails, PaymentDocument } from './booking.schema.js';
+import { AddPaymentDto, CreateBookingDto, HouseDetailsDto, UpdateBookingDto, UpdateLoanStatusDto } from './dto/booking.dto.js';
 import { MANUAL_LOAN_STATUSES } from './booking.schema.js';
 
 const notFound = () => new AppError('BOOKING_NOT_FOUND', 'This booking no longer exists.', HttpStatus.NOT_FOUND);
 const conflict = (code: string, message: string) => new AppError(code, message, HttpStatus.CONFLICT);
 const partLabel = (part: string) => (part === 'plot' ? 'plot value' : 'construction value');
 const rupees = (paise: number) => `₹${(paise / 100).toLocaleString('en-IN')}`;
+
+/** Saved house details, empty fields filled in; handover cannot come before the start. */
+export function houseOf(dto: HouseDetailsDto | null | undefined): HouseDetails | null {
+  if (!dto) return null;
+  if (dto.startDate && dto.handoverDate && dto.handoverDate < dto.startDate) {
+    throw new AppError('INVALID_DATES', 'Handover cannot be before the start date.', HttpStatus.BAD_REQUEST);
+  }
+  return {
+    ratePerSqftPaise: dto.ratePerSqftPaise ?? null,
+    builtUpSqft: dto.builtUpSqft == null ? null : Math.round(dto.builtUpSqft * 100) / 100,
+    floors: dto.floors ?? '',
+    houseType: dto.houseType ?? '',
+    specification: dto.specification ?? null,
+    startDate: dto.startDate ?? null,
+    handoverDate: dto.handoverDate ?? null,
+    notes: dto.notes ?? '',
+  };
+}
 
 const totalValue = (booking: BookingDocument) => booking.plans.reduce((sum, plan) => sum + plan.valuePaise, 0);
 const isFullyPaid = (booking: BookingDocument) => totalValue(booking) > 0 && booking.totalPaidPaise >= totalValue(booking);
@@ -78,6 +96,7 @@ export class BookingsService {
               customer: dto.customer,
               type: dto.type,
               plans: dto.plans.map((plan) => ({ ...plan, loan: plan.mode === 'loan' ? plan.loan : null })),
+              house: dto.type === 'withConstruction' ? houseOf(dto.house) : null,
               bookedOn: todayInIndia(),
               bookedById: me._id,
               bookedByName: me.name,
@@ -288,6 +307,7 @@ export class BookingsService {
 
     booking.customer = { email: '', address: '', ...dto.customer } as typeof booking.customer;
     booking.plans = plans as typeof booking.plans;
+    if (dto.house !== undefined && booking.type === 'withConstruction') booking.house = houseOf(dto.house);
   }
 
   /**
@@ -373,6 +393,7 @@ export class BookingsService {
       customer: booking.customer,
       type: booking.type,
       plans: booking.plans,
+      house: booking.house ?? null,
       status: booking.status,
       bookedOn: booking.bookedOn,
       bookedBy: booking.bookedByName,

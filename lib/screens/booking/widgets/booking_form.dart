@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_typography.dart';
+import '../../../core/utils/date_text.dart';
 import '../../../core/utils/money_text.dart';
 import '../../../models/booking.dart';
 import '../../../models/site.dart';
@@ -151,6 +152,65 @@ class _PlanDraft {
   }
 }
 
+/// The house details being typed for a With Construction booking.
+class _HouseDraft {
+  final rate = TextEditingController();
+  final area = TextEditingController();
+  final notes = TextEditingController();
+  String? floors;
+  String? houseType;
+  HouseSpec? specification;
+  DateTime? startDate;
+  DateTime? handoverDate;
+
+  void fill(HouseDetails house) {
+    rate.text = house.ratePerSqft == null ? '' : MoneyText.plain(house.ratePerSqft!);
+    area.text = house.builtUpSqft == null ? '' : MoneyText.plain(house.builtUpSqft!);
+    notes.text = house.notes;
+    floors = house.floors.isEmpty ? null : house.floors;
+    houseType = house.houseType.isEmpty ? null : house.houseType;
+    specification = house.specification;
+    startDate = house.startDate;
+    handoverDate = house.handoverDate;
+  }
+
+  double? get rateValue => MoneyText.parse(rate.text);
+  double? get areaValue => MoneyText.parse(area.text);
+
+  /// Rate × area, when both are typed.
+  double? get estimate {
+    final r = rateValue;
+    final a = areaValue;
+    return r == null || a == null || r <= 0 || a <= 0 ? null : (r * a).roundToDouble();
+  }
+
+  HouseDetails toDetails() => HouseDetails(
+    ratePerSqft: rateValue,
+    builtUpSqft: areaValue,
+    floors: floors ?? '',
+    houseType: houseType ?? '',
+    specification: specification,
+    startDate: startDate,
+    handoverDate: handoverDate,
+    notes: notes.text.trim(),
+  );
+
+  void reset() {
+    for (final c in [rate, area, notes]) {
+      c.clear();
+    }
+    floors = houseType = null;
+    specification = null;
+    startDate = handoverDate = null;
+  }
+
+  void dispose() {
+    rate.dispose();
+    area.dispose();
+    notes.dispose();
+  }
+}
+
 class _BookingFormState extends State<BookingForm> {
   final _formKey = GlobalKey<FormState>();
   final _plotNumberController = TextEditingController();
@@ -161,6 +221,7 @@ class _BookingFormState extends State<BookingForm> {
   final _addressController = TextEditingController();
   final _plotPlan = _PlanDraft(PaymentPart.plot);
   final _constructionPlan = _PlanDraft(PaymentPart.construction);
+  final _house = _HouseDraft();
 
   String? _siteId;
   String? _plotId;
@@ -201,6 +262,34 @@ class _BookingFormState extends State<BookingForm> {
     for (final plan in booking.plans) {
       (plan.part == PaymentPart.plot ? _plotPlan : _constructionPlan).fill(booking, plan);
     }
+    if (booking.house case final house?) _house.fill(house);
+  }
+
+  /// Rate or area changed: the construction value follows rate × area. It
+  /// can still be typed over, e.g. for a round-off.
+  void _houseSizeChanged() {
+    final estimate = _house.estimate;
+    setState(() {
+      if (estimate != null) _constructionPlan.value.text = estimate.round().toString();
+    });
+  }
+
+  /// How the construction value was worked out, and whether it was changed since.
+  String? get _basis {
+    final estimate = _house.estimate;
+    if (estimate == null) return null;
+    final rate = MoneyText.full(_house.rateValue!);
+    final area = MoneyText.plain(_house.areaValue!);
+    final typed = _constructionPlan.valueAmount;
+    return typed == estimate
+        ? '$rate × $area sq.ft = ${MoneyText.full(estimate)}'
+        : '$rate × $area sq.ft = ${MoneyText.full(estimate)}; value entered differs by ${MoneyText.full((typed - estimate).abs())}';
+  }
+
+  HouseDetails? get _houseDetails {
+    if (_type != BookingType.withConstruction) return null;
+    final details = _house.toDetails();
+    return details.isEmpty ? null : details;
   }
 
   List<_PlanDraft> get _plans => _type == BookingType.withConstruction ? [_plotPlan, _constructionPlan] : [_plotPlan];
@@ -219,6 +308,7 @@ class _BookingFormState extends State<BookingForm> {
     }
     _plotPlan.dispose();
     _constructionPlan.dispose();
+    _house.dispose();
     super.dispose();
   }
 
@@ -244,6 +334,7 @@ class _BookingFormState extends State<BookingForm> {
       _type = type;
       _plotPlan.reset();
       _constructionPlan.reset();
+      _house.reset();
       _fillPlotPrice();
     });
   }
@@ -275,7 +366,13 @@ class _BookingFormState extends State<BookingForm> {
     if (!_formKey.currentState!.validate()) return;
     final editing = widget.editing;
     if (editing != null) {
-      widget.onSubmit(editing.copyWith(customer: _customer, plans: [for (final draft in _plans) draft.toPlan()]));
+      widget.onSubmit(
+        editing.copyWith(
+          customer: _customer,
+          plans: [for (final draft in _plans) draft.toPlan()],
+          house: _houseDetails ?? (_type == BookingType.withConstruction ? const HouseDetails() : null),
+        ),
+      );
       return;
     }
     final site = _site!;
@@ -300,6 +397,7 @@ class _BookingFormState extends State<BookingForm> {
         payments: [for (final draft in _plans) ?draft.toPayment('${widget.newId}-${draft.part.name}', today)],
         bookedOn: today,
         bookedBy: widget.bookedBy,
+        house: _houseDetails,
       ),
     );
   }
@@ -488,10 +586,28 @@ class _BookingFormState extends State<BookingForm> {
             const SizedBox(height: 12),
           ],
 
-          // 4. Payment for each part
-          _StepHeader(step: editing == null ? 4 : 2, title: 'Payment Details'),
+          // 4. What is being built
+          if (_type == BookingType.withConstruction) ...[
+            _StepHeader(step: editing == null ? 4 : 2, title: 'House Details'),
+            _HouseFields(
+              draft: _house,
+              onSizeChanged: _houseSizeChanged,
+              onChanged: () => setState(() {}),
+            ),
+          ],
+
+          // 5. Payment for each part
+          _StepHeader(
+            step: (editing == null ? 4 : 2) + (_type == BookingType.withConstruction ? 1 : 0),
+            title: 'Payment Details',
+          ),
           for (final draft in _plans)
-            _PlanFields(draft: draft, showPaidNow: editing == null, onChanged: () => setState(() {})),
+            _PlanFields(
+              draft: draft,
+              showPaidNow: editing == null,
+              onChanged: () => setState(() {}),
+              basis: draft.part == PaymentPart.construction ? _basis : null,
+            ),
 
           // Total
           Container(
@@ -553,7 +669,10 @@ class _PlanFields extends StatelessWidget {
   /// New bookings record what was paid now; edits do not.
   final bool showPaidNow;
 
-  const _PlanFields({required this.draft, required this.onChanged, this.showPaidNow = true});
+  /// "₹2,100 × 1,450 sq.ft", shown under the construction value.
+  final String? basis;
+
+  const _PlanFields({required this.draft, required this.onChanged, this.showPaidNow = true, this.basis});
 
   @override
   Widget build(BuildContext context) {
@@ -605,6 +724,7 @@ class _PlanFields extends StatelessWidget {
               return null;
             },
           ),
+          if (basis != null) _Note(key: ValueKey('$name-basis'), icon: Icons.calculate_outlined, text: basis!),
           if (draft.loanReceived > 0)
             _Note(
               icon: Icons.lock_outline_rounded,
@@ -976,7 +1096,7 @@ class _Note extends StatelessWidget {
   final IconData icon;
   final String text;
 
-  const _Note({required this.icon, required this.text});
+  const _Note({super.key, required this.icon, required this.text});
 
   @override
   Widget build(BuildContext context) {
@@ -994,6 +1114,246 @@ class _Note extends StatelessWidget {
           Expanded(
             child: Text(text, style: AppTypography.bodySmall.copyWith(color: AppColors.textPrimaryLight)),
           ),
+        ],
+      ),
+    );
+  }
+}
+
+/// What is being built: the rate and area the construction value comes
+/// from, and the brief for the site team.
+class _HouseFields extends StatelessWidget {
+  final _HouseDraft draft;
+  final VoidCallback onSizeChanged;
+  final VoidCallback onChanged;
+
+  const _HouseFields({required this.draft, required this.onSizeChanged, required this.onChanged});
+
+  @override
+  Widget build(BuildContext context) {
+    String? positive(String? v, String message) {
+      if ((v ?? '').trim().isEmpty) return null; // Optional.
+      final value = MoneyText.parse(v);
+      return value == null || value <= 0 ? message : null;
+    }
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 16),
+      padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
+      decoration: BoxDecoration(
+        color: AppColors.offWhite,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppColors.lightBorder),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _TwoUp(
+            left: AppTextField(
+              key: const ValueKey('house-rate'),
+              controller: draft.rate,
+              label: 'Rate per sq.ft (₹)',
+              hintText: 'e.g. 2,100',
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              prefixIcon: const Icon(Icons.currency_rupee_rounded),
+              onChanged: (_) => onSizeChanged(),
+              validator: (v) => positive(v, 'Enter a valid rate.'),
+            ),
+            right: AppTextField(
+              key: const ValueKey('house-area'),
+              controller: draft.area,
+              label: 'Total Built-up (sq.ft)',
+              hintText: 'e.g. 1,450',
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              prefixIcon: const Icon(Icons.square_foot_rounded),
+              onChanged: (_) => onSizeChanged(),
+              validator: (v) => positive(v, 'Enter a valid area.'),
+            ),
+          ),
+          _TwoUp(
+            left: AppDropdown<String>(
+              key: const ValueKey('house-floors'),
+              label: 'Floors (optional)',
+              hint: 'e.g. G+1',
+              value: draft.floors,
+              prefixIcon: const Icon(Icons.layers_outlined),
+              items: [for (final f in HouseDetails.floorOptions) AppDropdownOption(value: f, title: f)],
+              onChanged: (v) {
+                draft.floors = v;
+                onChanged();
+              },
+            ),
+            right: AppDropdown<String>(
+              key: const ValueKey('house-type'),
+              label: 'House Type (optional)',
+              hint: 'e.g. 3 BHK',
+              value: draft.houseType,
+              prefixIcon: const Icon(Icons.bed_outlined),
+              items: [
+                for (final t in {...HouseDetails.typeOptions, ?draft.houseType}) AppDropdownOption(value: t, title: t),
+              ],
+              onChanged: (v) {
+                draft.houseType = v;
+                onChanged();
+              },
+            ),
+          ),
+          Text(
+            'Specification (optional)',
+            style: AppTypography.labelMedium.copyWith(color: AppColors.textSecondaryLight, fontWeight: FontWeight.w600),
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              for (final spec in HouseSpec.values) ...[
+                if (spec != HouseSpec.values.first) const SizedBox(width: 8),
+                Expanded(
+                  child: _ChoiceTile(
+                    key: ValueKey('house-spec-${spec.name}'),
+                    icon: switch (spec) {
+                      HouseSpec.basic => Icons.home_outlined,
+                      HouseSpec.standard => Icons.home_work_outlined,
+                      HouseSpec.premium => Icons.diamond_outlined,
+                    },
+                    title: spec.label,
+                    selected: draft.specification == spec,
+                    dense: true,
+                    onTap: () {
+                      // Tapping the chosen one again clears it.
+                      draft.specification = draft.specification == spec ? null : spec;
+                      onChanged();
+                    },
+                  ),
+                ),
+              ],
+            ],
+          ),
+          const SizedBox(height: 12),
+          _TwoUp(
+            left: _OptionalDateField(
+              key: const ValueKey('house-start'),
+              label: 'Start',
+              value: draft.startDate,
+              onChanged: (d) {
+                draft.startDate = d;
+                onChanged();
+              },
+            ),
+            right: _OptionalDateField(
+              key: const ValueKey('house-handover'),
+              label: 'Handover',
+              value: draft.handoverDate,
+              firstDate: draft.startDate,
+              error: draft.startDate != null &&
+                      draft.handoverDate != null &&
+                      draft.handoverDate!.isBefore(draft.startDate!)
+                  ? 'Handover cannot be before the start.'
+                  : null,
+              onChanged: (d) {
+                draft.handoverDate = d;
+                onChanged();
+              },
+            ),
+          ),
+          AppTextField(
+            key: const ValueKey('house-notes'),
+            controller: draft.notes,
+            label: 'Additional Details (optional)',
+            hintText: 'e.g. East-facing entrance, car parking, extra bathroom',
+            maxLines: 3,
+            prefixIcon: const Icon(Icons.notes_rounded),
+            validator: (_) => draft.startDate != null &&
+                    draft.handoverDate != null &&
+                    draft.handoverDate!.isBefore(draft.startDate!)
+                ? 'Fix the handover date above.'
+                : null,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// A date that can be left empty: tap to pick, × to clear.
+class _OptionalDateField extends StatelessWidget {
+  final String label;
+  final DateTime? value;
+  final DateTime? firstDate;
+  final String? error;
+  final ValueChanged<DateTime?> onChanged;
+
+  const _OptionalDateField({
+    super.key,
+    required this.label,
+    required this.value,
+    this.firstDate,
+    this.error,
+    required this.onChanged,
+  });
+
+  Future<void> _pick(BuildContext context) async {
+    final now = DateTime.now();
+    final first = firstDate ?? DateTime(now.year - 2);
+    final initial = value ?? (firstDate != null && firstDate!.isAfter(now) ? firstDate! : now);
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: initial.isBefore(first) ? first : initial,
+      firstDate: first,
+      lastDate: DateTime(now.year + 6),
+    );
+    if (picked != null) onChanged(picked);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 18),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          InkWell(
+            onTap: () => _pick(context),
+            borderRadius: BorderRadius.circular(14),
+            child: Container(
+              padding: const EdgeInsets.fromLTRB(12, 4, 4, 4),
+              constraints: const BoxConstraints(minHeight: 52),
+              decoration: BoxDecoration(
+                color: AppColors.lightSurface,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: error != null ? AppColors.error : AppColors.lightBorder, width: 1.2),
+              ),
+              child: Row(
+                children: [
+                  Icon(Icons.event_rounded, size: 20, color: AppColors.textSecondaryLight),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      value == null ? '$label date (optional)' : '$label ${DateText.shortDate(value!)}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTypography.bodyMedium.copyWith(
+                        color: value == null ? AppColors.textMutedLight : AppColors.textPrimaryLight,
+                      ),
+                    ),
+                  ),
+                  if (value != null)
+                    IconButton(
+                      tooltip: 'Clear',
+                      visualDensity: VisualDensity.compact,
+                      onPressed: () => onChanged(null),
+                      icon: Icon(Icons.close_rounded, size: 18, color: AppColors.textMutedLight),
+                    )
+                  else
+                    const SizedBox(height: 40),
+                ],
+              ),
+            ),
+          ),
+          if (error != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 6, left: 4),
+              child: Text(error!, style: AppTypography.caption.copyWith(color: AppColors.error)),
+            ),
         ],
       ),
     );
