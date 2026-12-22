@@ -120,6 +120,7 @@ Today these rules live in Flutter controllers and forms. The server becomes the 
 | Material edit | The amount cannot go below what is already paid on it |
 | Material amount | `quantity × ratePaise`, rounded to the paisa, calculated by the server |
 | Site areas | Sales + road + garden + other cannot exceed the total |
+| Godown | One per site, made on first use. A purchase of the same name and unit adds to the item and takes the new rate. An issue goes only to a house on the same site, never exceeds the stock (issues take turns on the godown), and is charged at the latest purchase rate. Suppliers are paid at the godown, up to what was bought; the house carries the cost with nothing due. |
 
 ## 5. Roles
 
@@ -136,6 +137,8 @@ server checks every request. Admin can do everything.
 | Leads and follow-ups | Own leads | No | No |
 | Projects: read all, assign incharge, update stages | No | Yes | No |
 | Projects assigned to them: daily work, workers, materials, bills, expense payments, stages | No | Yes | Yes, own projects only |
+| Godowns: buy in (by hand or bill), pay suppliers | No | Yes | No |
+| Godowns: see stock, issue to a house | No | Yes | Yes, own sites and houses only |
 
 Decided: a Site Manager keeps full access to workers, materials and payments, as the app allows
 today.
@@ -169,6 +172,8 @@ PATCH  /projects/:id/stages/:stageId
 GET|POST /projects/:id/workers | /daily-work | /materials | /expense-payments
 PATCH  /projects/:id/materials/:materialId
 POST   /projects/:id/material-bills
+GET    /godowns              POST /godowns/:siteId/purchases | /bills | /payments | /issues
+       (an issue answers with the godown and the house; a house lists its issues as `issued`)
 GET|PUT /settings/file-storage   POST /settings/file-storage/move   (Admin)
 GET /settings/theme (anyone, even signed out)   PUT /settings/theme (Admin): any of theme (sage|ocean|indigo|terracotta|graphite|plum), font (josefin|poppins|serif|system), textSize (small|normal|large|extraLarge)
 POST   /bills/read  (reads an uploaded bill with Claude; saves nothing)

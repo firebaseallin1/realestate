@@ -61,6 +61,7 @@ enum DashboardSection {
   constructionPlanning('Construction Planning', 'Phases, schedules and milestones', Icons.timeline_outlined, MenuGroup.construction, _manager),
   siteAssignment('Site Assignment', 'Assign incharges to sites', Icons.assignment_ind_outlined, MenuGroup.construction, _manager),
   progressMonitoring('Progress Monitoring', 'Work progress across sites', Icons.trending_up_rounded, MenuGroup.construction, _manager),
+  godownStock('Godown Stock', "Each site's bulk stock, issued to its houses", Icons.warehouse_outlined, MenuGroup.construction, _manager),
   inspection('Inspection', 'Quality checks and site visits', Icons.verified_outlined, MenuGroup.construction, _manager),
 
   // Site Incharge

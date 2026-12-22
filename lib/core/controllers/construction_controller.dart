@@ -3,9 +3,12 @@ import 'package:flutter/foundation.dart';
 import '../../models/app_user.dart';
 import '../../models/booking.dart';
 import '../../models/construction.dart';
+import '../../models/godown.dart';
 import '../../models/site.dart';
 import '../api/api_client.dart';
+import '../api/json.dart';
 import '../utils/date_text.dart';
+import '../utils/money_text.dart';
 import '../repositories/construction_repository.dart';
 import '../utils/material_bill_parser.dart';
 import 'booking_controller.dart';
@@ -36,6 +39,9 @@ class ConstructionController extends ChangeNotifier {
   final BookingController _bookings;
   final ConstructionRepository? _repository;
   final Map<String, ConstructionProject> _projects = {};
+
+  /// Each site's godown, by site id.
+  final Map<String, Godown> _godowns = {};
   int _nextId = 1;
 
   String _id(String prefix) => '$prefix${_nextId++}';
@@ -60,16 +66,28 @@ class ConstructionController extends ChangeNotifier {
   Future<void> load() async {
     final repository = _repository;
     if (repository == null) return;
-    final latest = await repository.fetchProjects();
+    final (latest, godowns) = await (repository.fetchProjects(), repository.fetchGodowns()).wait;
     _projects.removeWhere((id, _) => !latest.any((p) => p.id == id));
     latest.forEach(_keep);
+    _godowns.removeWhere((siteId, _) => !godowns.any((g) => g.siteId == siteId));
+    godowns.forEach(_keepGodown);
     notifyListeners();
   }
 
   /// Forgets everything on sign-out, so the next user cannot see it.
   void clear() {
     _projects.clear();
+    _godowns.clear();
     notifyListeners();
+  }
+
+  void _keepGodown(Godown latest) {
+    final existing = _godowns[latest.siteId];
+    if (existing != null) {
+      existing.updateFrom(latest);
+    } else {
+      _godowns[latest.siteId] = latest;
+    }
   }
 
   /// Updates the project in place, so screens already holding it stay current.
@@ -232,6 +250,202 @@ class ConstructionController extends ChangeNotifier {
   }
 
   String newId(String prefix) => _id(prefix);
+
+  // Godowns: one per site, holding material bought in bulk and issued to
+  // the houses on that site.
+
+  /// Every godown this user may see, by site name. Without a server, each
+  /// site with a house under construction has one.
+  List<Godown> get godowns {
+    if (_repository == null) {
+      for (final project in projects) {
+        _godowns.putIfAbsent(
+          project.booking.siteId,
+          () => Godown(siteId: project.booking.siteId, siteName: project.booking.siteName),
+        );
+      }
+    }
+    return _godowns.values.toList()..sort((a, b) => a.siteName.compareTo(b.siteName));
+  }
+
+  /// The godown of [siteId]'s site, if this user can see it.
+  Godown? godownOf(String siteId) => _repository == null
+      ? godowns.where((g) => g.siteId == siteId).firstOrNull
+      : _godowns[siteId];
+
+  Godown _godownOrThrow(String siteId) =>
+      godownOf(siteId) ?? (throw const ApiException('NOT_FOUND', 'This site no longer exists.'));
+
+  /// Buys [item] into the godown by hand. An item already held (same name
+  /// and unit) gets the quantity added and takes the new rate.
+  Future<void> addGodownPurchase(String siteId, MaterialEntry item) async {
+    final repository = _repository;
+    if (repository != null) {
+      _keepGodown(await repository.addGodownPurchase(siteId, item));
+      return notifyListeners();
+    }
+    _receiveIntoGodown(_godownOrThrow(siteId), [item]);
+    notifyListeners();
+  }
+
+  /// Saves a supplier's [bill] for the godown with the items reviewed from
+  /// it. A bill that looks scanned before is refused with DUPLICATE_BILL,
+  /// unless [allowDuplicate].
+  Future<void> addGodownBill(
+    String siteId,
+    MaterialBill bill,
+    List<MaterialEntry> items, {
+    bool allowDuplicate = false,
+  }) async {
+    final repository = _repository;
+    if (repository != null) {
+      _keepGodown(await repository.addGodownBill(siteId, bill, items, allowDuplicate: allowDuplicate));
+      return notifyListeners();
+    }
+    final godown = _godownOrThrow(siteId);
+    final earlier = allowDuplicate
+        ? null
+        : godown.earlierBill(file: bill.file, supplier: bill.supplier, billNumber: bill.billNumber);
+    if (earlier != null) {
+      throw ApiException('DUPLICATE_BILL', 'This bill was already scanned on ${DateText.shortDate(earlier.scannedOn)}.');
+    }
+    final saved = MaterialBill(
+      id: bill.id,
+      file: bill.file,
+      date: bill.date,
+      supplier: bill.supplier,
+      billNumber: bill.billNumber,
+      scannedAt: DateTime.now(),
+    );
+    godown.bills.add(saved);
+    _receiveIntoGodown(godown, items, bill: saved);
+    notifyListeners();
+  }
+
+  /// Pays a supplier for a godown item, up to what its purchases cost.
+  Future<void> addGodownPayment(String siteId, GodownPayment payment) async {
+    final repository = _repository;
+    if (repository != null) {
+      _keepGodown(await repository.addGodownPayment(siteId, payment));
+      return notifyListeners();
+    }
+    final godown = _godownOrThrow(siteId);
+    final due = godown.dueFor(payment.itemId);
+    if (payment.amount > due) throw ApiException('MORE_THAN_DUE', 'More than the ${MoneyText.full(due)} due.');
+    godown.payments.add(payment);
+    notifyListeners();
+  }
+
+  /// Sends [quantity] of a godown item to the house of [bookingId], charged
+  /// at the latest purchase rate. Never more than is in stock.
+  Future<void> issueStock(
+    String siteId, {
+    required String itemId,
+    required String bookingId,
+    required double quantity,
+    required DateTime date,
+    String note = '',
+    String issuedBy = '',
+  }) async {
+    final repository = _repository;
+    if (repository != null) {
+      final (godown, project) = await repository.issueStock(
+        siteId,
+        itemId: itemId,
+        bookingId: bookingId,
+        quantity: quantity,
+        date: date,
+        note: note,
+      );
+      _keepGodown(godown);
+      _keep(project);
+      return notifyListeners();
+    }
+    final godown = _godownOrThrow(siteId);
+    final project = projectById(bookingId);
+    if (project == null) throw const ApiException('NOT_FOUND', 'This house no longer exists.');
+    if (project.booking.siteId != siteId) {
+      throw const ApiException('OTHER_SITE', "This house is on another site; use that site's godown.");
+    }
+    final index = godown.items.indexWhere((i) => i.id == itemId);
+    if (index == -1) throw const ApiException('NOT_FOUND', 'This godown item no longer exists.');
+    final item = godown.items[index];
+    if (quantity > item.stock) {
+      throw ApiException(
+        'NOT_ENOUGH_STOCK',
+        'Only ${MoneyText.plain(item.stock)} ${item.unit} of ${item.name} is in the godown.',
+      );
+    }
+    godown.items[index] = _withQuantities(item, issued: item.issued + quantity);
+    final issue = StockIssue(
+      id: _id('si'),
+      itemId: item.id,
+      bookingId: bookingId,
+      plotNumber: project.booking.plotNumber,
+      customerName: project.booking.customer.name,
+      name: item.name,
+      unit: item.unit,
+      quantity: quantity,
+      rate: item.rate,
+      amount: (quantity * toPaise(item.rate)).round() / 100,
+      date: date,
+      note: note,
+      issuedBy: issuedBy,
+    );
+    godown.issues.add(issue);
+    project.issued.add(issue);
+    notifyListeners();
+  }
+
+  /// As the server does: an item already held gets the quantity added and
+  /// takes the new rate; every purchase goes into its history.
+  void _receiveIntoGodown(Godown godown, List<MaterialEntry> bought, {MaterialBill? bill}) {
+    for (final entry in bought) {
+      final receipt = MaterialReceipt(
+        id: _id('gr'),
+        date: bill?.date ?? entry.date,
+        quantity: entry.quantity,
+        rate: entry.rate,
+        supplier: bill?.supplier ?? entry.supplier,
+        billId: bill?.id,
+        billNumber: bill?.billNumber ?? '',
+        addedAt: DateTime.now(),
+      );
+      final key = entry.key;
+      final index = godown.items.indexWhere((i) => i.key == key);
+      final held = index == -1 ? null : godown.items[index];
+      final item = GodownItem(
+        id: held?.id ?? _id('gi'),
+        name: held?.name ?? entry.name.trim(),
+        unit: held?.unit ?? entry.unit.trim(),
+        purchased: (((held?.purchased ?? 0) + entry.quantity) * 1000).round() / 1000,
+        issued: held?.issued ?? 0,
+        rate: entry.rate,
+        purchasedAmount: (held?.purchasedAmount ?? 0) + receipt.amount,
+        date: receipt.date,
+        supplier: receipt.supplier.isEmpty ? held?.supplier ?? '' : receipt.supplier,
+        history: [...?held?.history, receipt],
+      );
+      if (index == -1) {
+        godown.items.add(item);
+      } else {
+        godown.items[index] = item;
+      }
+    }
+  }
+
+  static GodownItem _withQuantities(GodownItem item, {required double issued}) => GodownItem(
+    id: item.id,
+    name: item.name,
+    unit: item.unit,
+    purchased: item.purchased,
+    issued: (issued * 1000).round() / 1000,
+    rate: item.rate,
+    purchasedAmount: item.purchasedAmount,
+    date: item.date,
+    supplier: item.supplier,
+    history: item.history,
+  );
 
   /// Sample work on Kiran Varma's house (booking b3), assigned to the
   /// demo Site Incharge.

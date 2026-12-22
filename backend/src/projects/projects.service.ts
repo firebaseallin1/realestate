@@ -5,6 +5,9 @@ import type { ClientSession, Connection, Model } from 'mongoose';
 import { Booking } from '../bookings/booking.schema.js';
 import type { BookingDocument } from '../bookings/booking.schema.js';
 import { AppError } from '../common/app-error.js';
+import { amountOf, dayLabel, materialKey, roundQuantity, rupees } from '../common/materials.js';
+import { StockIssue } from '../godowns/godown.schema.js';
+import type { StockIssueDocument } from '../godowns/godown.schema.js';
 import { toFileJson } from '../files/file.schema.js';
 import { FilesService } from '../files/files.service.js';
 import { User, UserRole } from '../users/user.schema.js';
@@ -39,18 +42,6 @@ import type {
 const notFound = (what = 'This project') =>
   new AppError('NOT_FOUND', `${what} no longer exists.`, HttpStatus.NOT_FOUND);
 const conflict = (code: string, message: string) => new AppError(code, message, HttpStatus.CONFLICT);
-const rupees = (paise: number) => `₹${(paise / 100).toLocaleString('en-IN')}`;
-
-/** Rounded to the paisa, like a bill. */
-const amountOf = (quantity: number, ratePaise: number) => Math.round(quantity * ratePaise);
-
-/** The same material, however it was typed: "Cement  OPC" and "cement opc". */
-const materialKey = (name: string, unit: string) =>
-  `${name.trim().replace(/\s+/g, ' ').toLowerCase()}|${unit.trim().toLowerCase()}`;
-
-/** A day such as "12 Nov 2026". */
-const dayLabel = (date: Date) =>
-  date.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' });
 
 type Delivery = { date: string; supplier: string; billId: Types.ObjectId | null; billNumber: string };
 type DeliveredItem = { name: string; quantity: number; unit: string; ratePaise: number };
@@ -71,6 +62,7 @@ export class ProjectsService {
     @InjectModel(MaterialBill.name) private readonly bills: Model<MaterialBill>,
     @InjectModel(Material.name) private readonly materials: Model<Material>,
     @InjectModel(ExpensePayment.name) private readonly expenses: Model<ExpensePayment>,
+    @InjectModel(StockIssue.name) private readonly issues: Model<StockIssue>,
     private readonly files: FilesService,
   ) {}
 
@@ -87,6 +79,11 @@ export class ProjectsService {
     const filter = me.role === UserRole.siteIncharge ? { inchargeId: me._id } : {};
     const projects = await this.projects.find(filter).sort({ createdAt: 1 });
     return this.toJson(projects);
+  }
+
+  /** One house, as [list] gives it; a Site Incharge only gets their own. */
+  async get(bookingId: string, me: UserDocument) {
+    return this.one(await this.find(bookingId, me));
   }
 
   async assignIncharge(bookingId: string, inchargeId: string | null | undefined, me: UserDocument) {
@@ -193,7 +190,7 @@ export class ProjectsService {
           addedAt: (material as unknown as { createdAt?: Date }).createdAt ?? new Date(),
         });
       }
-      const quantity = Math.round((material.quantity + item.quantity) * 1000) / 1000;
+      const quantity = roundQuantity(material.quantity + item.quantity);
       material.set({
         quantity,
         ratePaise: item.ratePaise,
@@ -316,13 +313,14 @@ export class ProjectsService {
   private async toJson(projects: ProjectDocument[]) {
     const ids = projects.map((project) => project._id);
     const child = { projectId: { $in: ids } };
-    const [bookings, workers, dailyWork, materials, bills, expenses] = await Promise.all([
+    const [bookings, workers, dailyWork, materials, bills, expenses, issues] = await Promise.all([
       this.bookings.find({ _id: { $in: projects.map((project) => project.bookingId) } }),
       this.workers.find(child).sort({ createdAt: 1 }),
       this.dailyWork.find(child).sort({ createdAt: 1 }),
       this.materials.find(child).sort({ createdAt: 1 }),
       this.bills.find(child).sort({ createdAt: 1 }),
       this.expenses.find(child).sort({ createdAt: 1 }),
+      this.issues.find(child).sort({ createdAt: 1 }),
     ]);
     const files = await this.files.findMany(bills.map((bill) => bill.fileId));
     const belongs = (project: ProjectDocument) => (row: { projectId: Types.ObjectId }) => row.projectId.equals(project._id);
@@ -386,6 +384,19 @@ export class ProjectsService {
           date: row.date,
           method: row.method,
           reference: row.reference,
+        })),
+        // Stock taken from the site's godown: a cost here, paid for at the godown.
+        issued: issues.filter(mine).map((row: StockIssueDocument) => ({
+          id: row.id as string,
+          itemId: row.itemId.toString(),
+          name: row.name,
+          unit: row.unit,
+          quantity: row.quantity,
+          ratePaise: row.ratePaise,
+          amountPaise: row.amountPaise,
+          date: row.date,
+          note: row.note,
+          issuedBy: row.issuedByName,
         })),
       };
     });

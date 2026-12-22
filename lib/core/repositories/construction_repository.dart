@@ -1,5 +1,6 @@
 import '../../core/api/json.dart';
 import '../../models/construction.dart';
+import '../../models/godown.dart';
 import '../../models/site.dart';
 import '../utils/material_bill_parser.dart';
 import '../api/api_client.dart';
@@ -89,4 +90,64 @@ class ConstructionRepository {
 
   Future<ConstructionProject> addPayment(String projectId, ExpensePayment payment) async =>
       _project(await _api.post('/projects/$projectId/expense-payments', body: payment.toJson()));
+
+  // Godowns, one per site, addressed by the site's id.
+
+  Godown _godown(Map<String, dynamic>? json) => Godown.fromJson(json!);
+
+  Future<List<Godown>> fetchGodowns() async {
+    final page = await _api.get('/godowns');
+    return [for (final json in page!['items'] as List<dynamic>) Godown.fromJson(json as Map<String, dynamic>)];
+  }
+
+  Future<Godown> addGodownPurchase(String siteId, MaterialEntry item) async =>
+      _godown(await _api.post('/godowns/$siteId/purchases', body: item.toJson()));
+
+  /// Uploads the bill's file, then saves the bill with its reviewed items.
+  Future<Godown> addGodownBill(
+    String siteId,
+    MaterialBill bill,
+    List<MaterialEntry> items, {
+    bool allowDuplicate = false,
+  }) async {
+    final file = await _files.ensureUploaded(bill.file);
+    return _godown(
+      await _api.post(
+        '/godowns/$siteId/bills',
+        body: {
+          'fileId': file.remoteId,
+          'supplier': bill.supplier,
+          'billNumber': bill.billNumber,
+          'date': dayToJson(bill.date),
+          if (allowDuplicate) 'allowDuplicate': true,
+          'items': [
+            for (final item in items)
+              {'name': item.name, 'quantity': item.quantity, 'unit': item.unit, 'ratePaise': toPaise(item.rate)},
+          ],
+        },
+      ),
+    );
+  }
+
+  Future<Godown> addGodownPayment(String siteId, GodownPayment payment) async =>
+      _godown(await _api.post('/godowns/$siteId/payments', body: payment.toJson()));
+
+  /// Sends stock to a house; both the godown and the house change.
+  Future<(Godown, ConstructionProject)> issueStock(
+    String siteId, {
+    required String itemId,
+    required String bookingId,
+    required double quantity,
+    required DateTime date,
+    String note = '',
+  }) async {
+    final json = (await _api.post(
+      '/godowns/$siteId/issues',
+      body: {'itemId': itemId, 'bookingId': bookingId, 'quantity': quantity, 'date': dayToJson(date), 'note': note},
+    ))!;
+    return (
+      Godown.fromJson(json['godown'] as Map<String, dynamic>),
+      ConstructionProject.fromJson(json['project'] as Map<String, dynamic>),
+    );
+  }
 }

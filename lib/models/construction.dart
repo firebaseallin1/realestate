@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../core/api/json.dart';
 import 'booking.dart';
+import 'godown.dart';
 import 'site.dart';
 
 /// StageStatus is where one construction stage stands.
@@ -365,11 +366,15 @@ class ConstructionProject {
   final List<MaterialBill> bills = [];
   final List<ExpensePayment> payments = [];
 
+  /// Stock taken from the site's godown. Its cost counts here, but it is
+  /// paid for at the godown, so nothing on it is due.
+  final List<StockIssue> issued = [];
+
   ConstructionProject({required this.booking, required this.stages, this.inchargeId});
 
   factory ConstructionProject.fromJson(Map<String, dynamic> json) {
     List<T> rows<T>(String key, T Function(Map<String, dynamic>) fromJson) => [
-      for (final row in json[key] as List<dynamic>) fromJson(row as Map<String, dynamic>),
+      for (final row in json[key] as List<dynamic>? ?? const []) fromJson(row as Map<String, dynamic>),
     ];
 
     return ConstructionProject(
@@ -381,7 +386,8 @@ class ConstructionProject {
       ..dailyWork.addAll(rows('dailyWork', DailyWork.fromJson))
       ..materials.addAll(rows('materials', MaterialEntry.fromJson))
       ..bills.addAll(rows('bills', MaterialBill.fromJson))
-      ..payments.addAll(rows('payments', ExpensePayment.fromJson));
+      ..payments.addAll(rows('payments', ExpensePayment.fromJson))
+      ..issued.addAll(rows('issued', StockIssue.fromJson));
   }
 
   /// Takes on the server's latest copy, staying the same object so screens
@@ -401,6 +407,7 @@ class ConstructionProject {
     replace(materials, latest.materials);
     replace(bills, latest.bills);
     replace(payments, latest.payments);
+    replace(issued, latest.issued);
   }
 
   String get id => booking.id;
@@ -550,11 +557,17 @@ class ConstructionProject {
   double get materialCost => materials.fold(0, (sum, m) => sum + m.amount);
   double get materialPaidTotal => _paidAll(ExpenseKind.material);
 
+  /// What the stock taken from the godown cost, at the godown's rates.
+  double get godownCost => issued.fold(0, (sum, i) => sum + i.amount);
+
   // Totals
-  /// Everything owed so far: wages earned plus materials received.
-  double get totalCost => labourCost + materialCost;
+  /// Everything the house has cost so far: wages earned, materials received
+  /// and stock taken from the godown.
+  double get totalCost => labourCost + materialCost + godownCost;
   double get totalPaid => labourPaid + materialPaidTotal;
-  double get totalDue => totalCost - totalPaid;
+
+  /// Unpaid wages and bills. Godown stock is paid for at the godown.
+  double get totalDue => labourCost + materialCost - totalPaid;
 
   double _paid(ExpenseKind kind, String targetId) =>
       payments.where((p) => p.kind == kind && p.targetId == targetId).fold(0, (sum, p) => sum + p.amount);

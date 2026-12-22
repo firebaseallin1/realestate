@@ -1,19 +1,16 @@
 import 'package:flutter/material.dart';
 
-import '../../core/api/api_client.dart';
 import '../../core/controllers/construction_controller.dart';
 import '../../core/services/material_bill_reader.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/theme/app_typography.dart';
 import '../../core/utils/date_text.dart';
-import '../../core/utils/material_bill_parser.dart';
 import '../../core/utils/money_text.dart';
 import '../../core/utils/responsive.dart';
 import '../../models/construction.dart';
-import '../../models/site.dart';
+import '../../models/godown.dart';
 import '../../widgets/app_button.dart';
-import '../../widgets/app_file_field.dart';
 import '../../widgets/app_form_sheet.dart';
 import '../../widgets/full_screen_dialog.dart';
 import '../../widgets/list_table_switcher.dart';
@@ -21,7 +18,10 @@ import '../booking/widgets/booking_widgets.dart';
 import '../dashboard/widgets/dashboard_panel.dart';
 import '../dashboard/widgets/dashboard_stats.dart';
 import '../dashboard/widgets/report_table.dart';
+import 'sections/godown_section.dart';
+import 'widgets/bill_scan.dart';
 import 'widgets/construction_forms.dart';
+import 'widgets/godown_forms.dart';
 import 'widgets/material_bill_form.dart';
 
 /// The project page's tabs, in order.
@@ -168,100 +168,46 @@ class _ConstructionScreenState extends State<ConstructionScreen> with SingleTick
     );
   }
 
-  /// Gets a bill from the camera or a file and opens what was read for
-  /// review. A bill that cannot be read still opens, to enter it by hand.
-  Future<void> _scanBill(ConstructionProject project, {required bool camera}) async {
-    final SiteFile? file;
-    try {
-      file = camera
-          ? await MaterialBillReader.capture()
-          : await AppFileField.pick(
-              _controller.readsBillsOnServer ? MaterialBillReader.serverExtensions : MaterialBillReader.extensions,
-            );
-    } catch (error, stack) {
-      debugPrint('Bill pick failed: $error\n$stack');
-      if (mounted) {
-        showAppMessage(
-          context,
-          camera ? 'Could not open the camera. Please check its permission.' : AppFileField.describeError(error),
-        );
-      }
-      return;
-    }
-    if (file == null || !mounted) return;
+  /// Scans a supplier's bill for this house's materials.
+  Future<void> _scanBill(ConstructionProject project, {required bool camera}) => scanMaterialBill(
+    context,
+    controller: _controller,
+    camera: camera,
+    earlierBill: (file) => project.earlierBill(file: file),
+    save: (bill, items, allowDuplicate) =>
+        _controller.addMaterialBill(project.id, bill, items, allowDuplicate: allowDuplicate),
+    onReading: (reading) {
+      if (mounted) setState(() => _readingBill = reading);
+    },
+  );
 
-    // The same file was scanned before: ask before reading it again.
-    var allowDuplicate = false;
-    if (project.earlierBill(file: file) case final earlier?) {
-      final number = earlier.billNumber.isEmpty ? '' : ' (Bill ${earlier.billNumber})';
-      final message = 'This bill was already scanned on ${DateText.shortDate(earlier.scannedOn)}$number.';
-      if (!await _confirmDuplicate(message) || !mounted) return;
-      allowDuplicate = true;
-    }
-
-    setState(() => _readingBill = true);
-    var bill = file;
-    var parsed = const ParsedBill();
-    String? notice;
-    var read = false;
-    // The server reads scans and handwriting with AI. When it can't, the
-    // device reads what it can: text PDFs, and printed photos on phones.
-    String? serverProblem;
-    if (_controller.readsBillsOnServer) {
-      try {
-        final (uploaded, result, notes) = await _controller.readBill(file);
-        bill = uploaded;
-        parsed = result;
-        notice = notes.isEmpty ? null : notes;
-        read = true;
-      } on ApiException catch (error) {
-        if (error.code == 'SESSION_ENDED') return;
-        if (error.code != 'AI_READING_OFF') serverProblem = error.message;
-      }
-    }
-    if (!read) {
-      try {
-        parsed = await MaterialBillReader.read(file);
-      } on BillReadException catch (error) {
-        notice = serverProblem ?? error.message;
-      }
-    }
-    if (parsed.lines.isEmpty && notice == null) {
-      notice = serverProblem ?? 'No items could be picked out of this bill. Add them by hand.';
-    }
-    if (!mounted) return;
-    setState(() => _readingBill = false);
-
-    await showBillCompare(
+  /// Takes stock for this house from its site's godown.
+  Future<void> _takeFromGodown(ConstructionProject project, Godown godown) {
+    return showAppForm(
       context,
-      file: bill,
-      details: MaterialBillForm(
-        file: bill,
-        parsed: parsed,
-        notice: notice,
-        newId: _controller.newId,
-        onSubmit: (bill, items) async {
-          // The server also knows the bill by its number and supplier.
-          ApiException? duplicate;
-          Future<void> save() async {
-            try {
-              await _controller.addMaterialBill(project.id, bill, items, allowDuplicate: allowDuplicate);
-            } on ApiException catch (error) {
-              if (error.code != 'DUPLICATE_BILL') rethrow;
-              duplicate = error;
-            }
-          }
-
-          if (!await runSave(context, save) || !mounted) return;
-          if (duplicate case final found?) {
-            if (!await _confirmDuplicate(found.message) || !mounted) return;
-            allowDuplicate = true;
-            duplicate = null;
-            if (!await runSave(context, save) || !mounted) return;
-          }
-          if (!mounted) return;
+      IssueStockForm(
+        godown: godown,
+        houses: [project],
+        onSubmit: (request) async {
+          final saved = await runSave(
+            context,
+            () => _controller.issueStock(
+              godown.siteId,
+              itemId: request.itemId,
+              bookingId: project.id,
+              quantity: request.quantity,
+              date: request.date,
+              note: request.note,
+              issuedBy: widget.userName,
+            ),
+          );
+          if (!saved || !mounted) return;
           Navigator.of(context).pop();
-          showAppMessage(context, '${items.length} ${items.length == 1 ? 'item' : 'items'} added from the bill.');
+          final item = godown.itemById(request.itemId);
+          showAppMessage(
+            context,
+            '${MoneyText.plain(request.quantity)} ${item?.unit ?? ''} of ${item?.name ?? 'stock'} taken from the godown.',
+          );
         },
       ),
     );
@@ -304,45 +250,6 @@ class _ConstructionScreenState extends State<ConstructionScreen> with SingleTick
         ),
       ),
     );
-  }
-
-  /// Asks before saving a bill that was scanned before; true to save it again.
-  Future<bool> _confirmDuplicate(String message) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => Theme(
-        data: AppTheme.lightTheme,
-        child: AlertDialog(
-          key: const ValueKey('duplicate-bill'),
-          backgroundColor: AppColors.pureWhite,
-          surfaceTintColor: Colors.transparent,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-          icon: const Icon(Icons.warning_amber_rounded, color: AppColors.accentGold, size: 32),
-          title: Text(
-            'Bill Already Scanned',
-            style: AppTypography.titleLarge.copyWith(color: AppColors.textPrimaryLight),
-          ),
-          content: Text(
-            '$message\n\nAdd it again? Its items will be added to the material quantities again.',
-            style: AppTypography.bodyMedium.copyWith(color: AppColors.textSecondaryLight),
-          ),
-          actions: [
-            TextButton(
-              key: const ValueKey('duplicate-cancel'),
-              onPressed: () => Navigator.of(context).pop(false),
-              child: const Text('Cancel'),
-            ),
-            TextButton(
-              key: const ValueKey('duplicate-confirm'),
-              onPressed: () => Navigator.of(context).pop(true),
-              style: TextButton.styleFrom(foregroundColor: AppColors.error),
-              child: const Text('Add Again'),
-            ),
-          ],
-        ),
-      ),
-    );
-    return confirmed == true;
   }
 
   /// The add button for [tab], if it has one.
@@ -401,6 +308,9 @@ class _ConstructionScreenState extends State<ConstructionScreen> with SingleTick
     final action = _actionFor(project, tab);
     final bills = tab == ConstructionTab.materials;
     if (action == null && !bills) return null;
+    // The materials tab can take stock from the site's godown, when it has some.
+    final godown = bills ? _controller.godownOf(project.booking.siteId) : null;
+    final godownHasStock = godown?.items.any((i) => i.stock > 0) ?? false;
 
     // Buttons fit their labels rather than stretching across the row.
     Widget fit(Widget button) => IntrinsicWidth(child: button);
@@ -422,6 +332,17 @@ class _ConstructionScreenState extends State<ConstructionScreen> with SingleTick
                 height: 40,
                 icon: Icon(icon, color: AppColors.pureWhite, size: 18),
                 onPressed: onPressed,
+              ),
+            ),
+          if (godownHasStock)
+            fit(
+              AppButton.outline(
+                key: const ValueKey('take-from-godown'),
+                text: 'Take from Godown',
+                width: null,
+                height: 40,
+                icon: Icon(Icons.warehouse_outlined, color: AppColors.primary, size: 18),
+                onPressed: () => _takeFromGodown(project, godown!),
               ),
             ),
           if (bills) ...[
@@ -591,12 +512,28 @@ class _ConstructionScreenState extends State<ConstructionScreen> with SingleTick
       case ConstructionTab.workers:
         return _WorkersTab(project: project, tools: tools);
       case ConstructionTab.materials:
-        return _MaterialsTab(
-          project: project,
-          tools: tools,
-          onViewBill: (bill) => _viewBill(project, bill),
-          onHistory: (m) => _showHistory(project, m),
-          onEdit: (m) => _editMaterial(project, m),
+        final issued = [...project.issued]..sort((a, b) => b.date.compareTo(a.date));
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _MaterialsTab(
+              project: project,
+              tools: tools,
+              onViewBill: (bill) => _viewBill(project, bill),
+              onHistory: (m) => _showHistory(project, m),
+              onEdit: (m) => _editMaterial(project, m),
+            ),
+            if (issued.isNotEmpty) ...[
+              const SizedBox(height: 16),
+              DashboardPanel(
+                key: const ValueKey('from-godown'),
+                title: 'From Godown',
+                subtitle: 'Taken from the ${project.booking.siteName} godown · ${MoneyText.full(project.godownCost)}, '
+                    'paid for at the godown',
+                child: Column(children: [for (final issue in issued) IssueRow(issue: issue)]),
+              ),
+            ],
+          ],
         );
       case ConstructionTab.expenses:
         return _ExpensesTab(project: project, wide: wide);
@@ -1455,6 +1392,24 @@ class _ExpensesTab extends StatelessWidget {
         children: [
           line('Labour (worker wages)', project.labourCost, project.labourPaid),
           line('Materials', project.materialCost, project.materialPaidTotal),
+          if (project.issued.isNotEmpty)
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'Materials from godown',
+                    style: AppTypography.bodyMedium.copyWith(
+                      color: AppColors.textPrimaryLight,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                Text(
+                  '${MoneyText.full(project.godownCost)} · paid at godown',
+                  style: AppTypography.bodyMedium.copyWith(color: AppColors.textSecondaryLight, fontWeight: FontWeight.w600),
+                ),
+              ],
+            ),
         ],
       ),
     );
@@ -1532,7 +1487,7 @@ class _ExpensesTab extends StatelessWidget {
               color: AppColors.accentGold,
               label: 'Budget Left',
               value: MoneyText.short(project.budget - project.totalCost),
-              caption: 'Value minus costs so far',
+              caption: 'Value minus costs so far, godown stock included',
             ),
           ],
         ),

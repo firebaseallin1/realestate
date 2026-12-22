@@ -346,6 +346,10 @@ class MaterialForm extends StatefulWidget {
 
   /// Off for an item of a bill, where the bill holds these for all its items.
   final bool askSupplierAndDate;
+
+  /// Other wording, e.g. for buying into a godown.
+  final String? title;
+  final String? subtitle;
   final ValueChanged<MaterialEntry> onSubmit;
 
   const MaterialForm({
@@ -354,6 +358,8 @@ class MaterialForm extends StatefulWidget {
     this.material,
     this.minAmount = 0,
     this.askSupplierAndDate = true,
+    this.title,
+    this.subtitle,
     required this.onSubmit,
   });
 
@@ -407,9 +413,9 @@ class _MaterialFormState extends State<MaterialForm> {
     return AppFormShell(
       formKey: _formKey,
       icon: Icons.inventory_2_rounded,
-      title: _editing ? 'Edit Material' : 'Add Material',
-      subtitle: 'Material received at site',
-      submitLabel: _editing ? 'Save Changes' : 'Add Material',
+      title: widget.title ?? (_editing ? 'Edit Material' : 'Add Material'),
+      subtitle: widget.subtitle ?? 'Material received at site',
+      submitLabel: _editing ? 'Save Changes' : (widget.title ?? 'Add Material'),
       submitKey: const ValueKey('material-submit'),
       onSubmit: _submit,
       children: [

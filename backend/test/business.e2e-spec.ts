@@ -745,6 +745,126 @@ describe('Sites, bookings and construction', () => {
     });
   });
 
+  describe('godown', () => {
+    /** Two houses on one site, both assigned to the incharge, plus a house on another site. */
+    async function siteWithHouses() {
+      const site = await newSite();
+      const houses: string[] = [];
+      for (const number of ['1', '2']) {
+        const booking = (await as('sales').post('/bookings', withHouse(site.id, number)).expect(201)).body;
+        await as('admin').post(`/bookings/${booking.id}/approve`).expect(200);
+        await as('manager').patch(`/projects/${booking.id}/incharge`, { inchargeId: ids.incharge }).expect(200);
+        houses.push(booking.id as string);
+      }
+      return { siteId: site.id as string, houses, elsewhere: await newProject() };
+    }
+
+    const godown = async (siteId: string, who = 'admin') =>
+      (await as(who).get('/godowns').expect(200)).body.items.find((g: { siteId: string }) => g.siteId === siteId);
+    const cement = { date: '2026-11-01', name: 'Cement', quantity: 500, unit: 'bags', ratePaise: 38_000, supplier: 'Sri Sai' };
+
+    it('lists an empty godown for every site, to managers only', async () => {
+      const { siteId } = await siteWithHouses();
+      expect(await godown(siteId)).toMatchObject({ siteName: 'Green Meadows', items: [], issues: [] });
+      await as('sales').get('/godowns').expect(403);
+      expect((await as('other').get('/godowns').expect(200)).body.items).toEqual([]);
+    });
+
+    it('buys into the godown and issues to a house at the latest rate', async () => {
+      const { siteId, houses } = await siteWithHouses();
+      await as('manager').post(`/godowns/${siteId}/purchases`, cement).expect(201);
+      const bought = (await as('manager').post(`/godowns/${siteId}/purchases`, { ...cement, name: ' cement ', quantity: 300, ratePaise: 40_000 }).expect(201)).body;
+      expect(bought.items).toHaveLength(1);
+      expect(bought.items[0]).toMatchObject({ name: 'Cement', purchased: 800, issued: 0, stock: 800, ratePaise: 40_000, purchasedPaise: 31_000_000 });
+      expect(bought.items[0].history).toHaveLength(2);
+      const itemId = bought.items[0].id;
+
+      const issue = { itemId, bookingId: houses[0], quantity: 120.5, date: '2026-11-03', note: 'Slab' };
+      const { body } = await as('incharge').post(`/godowns/${siteId}/issues`, issue).expect(201);
+      expect(body.godown.items[0]).toMatchObject({ issued: 120.5, stock: 679.5 });
+      expect(body.godown.issues[0]).toMatchObject({ bookingId: houses[0], plotNumber: '1', quantity: 120.5, ratePaise: 40_000, amountPaise: 4_820_000, issuedBy: 'incharge name' });
+      expect(body.project.issued).toEqual([
+        expect.objectContaining({ name: 'Cement', unit: 'bags', quantity: 120.5, ratePaise: 40_000, amountPaise: 4_820_000, note: 'Slab' }),
+      ]);
+      // The other house got nothing, and nothing is owed on either house.
+      expect((await project(houses[1])).issued).toEqual([]);
+      expect((await project(houses[0])).materials).toEqual([]);
+    });
+
+    it('never issues more than is in stock, or to a house on another site', async () => {
+      const { siteId, houses, elsewhere } = await siteWithHouses();
+      const itemId = (await as('admin').post(`/godowns/${siteId}/purchases`, { ...cement, quantity: 10 }).expect(201)).body.items[0].id;
+      const issue = { itemId, bookingId: houses[0], quantity: 6, date: '2026-11-03' };
+      await as('admin').post(`/godowns/${siteId}/issues`, issue).expect(201);
+
+      const over = await as('admin').post(`/godowns/${siteId}/issues`, { ...issue, bookingId: houses[1] }).expect(409);
+      expect(over.body).toEqual({ code: 'NOT_ENOUGH_STOCK', message: 'Only 4 bags of Cement is in the godown.' });
+      const other = await as('admin').post(`/godowns/${siteId}/issues`, { ...issue, bookingId: elsewhere, quantity: 1 }).expect(409);
+      expect(other.body.code).toBe('OTHER_SITE');
+
+      // Two issues at once cannot both take the last 4 bags.
+      const results = await Promise.all([
+        as('admin').post(`/godowns/${siteId}/issues`, { ...issue, quantity: 3 }),
+        as('admin').post(`/godowns/${siteId}/issues`, { ...issue, bookingId: houses[1], quantity: 3 }),
+      ]);
+      expect(results.map((r) => r.status).sort()).toEqual([201, 409]);
+      expect((await godown(siteId)).items[0]).toMatchObject({ issued: 9, stock: 1 });
+    });
+
+    it('keeps incharges to their own houses and out of buying and paying', async () => {
+      const { siteId, houses } = await siteWithHouses();
+      const itemId = (await as('admin').post(`/godowns/${siteId}/purchases`, cement).expect(201)).body.items[0].id;
+      await as('admin').post(`/godowns/${siteId}/issues`, { itemId, bookingId: houses[0], quantity: 5, date: '2026-11-03' }).expect(201);
+
+      await as('incharge').post(`/godowns/${siteId}/purchases`, cement).expect(403);
+      await as('incharge').post(`/godowns/${siteId}/payments`, { itemId, amountPaise: 1, date: '2026-11-03', method: 'cash' }).expect(403);
+      const issue = { itemId, bookingId: houses[1], quantity: 1, date: '2026-11-03' };
+      await as('other').post(`/godowns/${siteId}/issues`, issue).expect(403);
+
+      // Reassign house 2 to the other incharge: they see only its issues, and no bills or payments.
+      await as('manager').patch(`/projects/${houses[1]}/incharge`, { inchargeId: ids.other }).expect(200);
+      await as('other').post(`/godowns/${siteId}/issues`, issue).expect(201);
+      const seen = await godown(siteId, 'other');
+      expect(seen.items[0]).toMatchObject({ stock: 494 });
+      expect(seen.issues.map((i: { bookingId: string }) => i.bookingId)).toEqual([houses[1]]);
+      expect(seen.bills).toEqual([]);
+      expect(seen.payments).toEqual([]);
+    });
+
+    it('pays suppliers from the godown, up to what was bought', async () => {
+      const { siteId } = await siteWithHouses();
+      const itemId = (await as('admin').post(`/godowns/${siteId}/purchases`, { ...cement, quantity: 10 }).expect(201)).body.items[0].id;
+      const pay = { itemId, amountPaise: 300_000, date: '2026-11-04', method: 'upi', reference: 'UTR 1' };
+      const { body } = await as('manager').post(`/godowns/${siteId}/payments`, pay).expect(201);
+      expect(body.payments[0]).toMatchObject({ itemId, amountPaise: 300_000, method: 'upi', reference: 'UTR 1' });
+      const over = await as('manager').post(`/godowns/${siteId}/payments`, { ...pay, amountPaise: 80_001 }).expect(409);
+      expect(over.body).toEqual({ code: 'MORE_THAN_DUE', message: 'More than the ₹800 due.' });
+    });
+
+    it('saves a scanned bill into the godown, and stops it being scanned twice', async () => {
+      const { siteId } = await siteWithHouses();
+      const file = (await http.post('/api/v1/files').set(auth.manager).attach('file', PDF, 'bill.pdf').expect(201)).body;
+      const bill = {
+        fileId: file.id,
+        supplier: 'Sand Co',
+        billNumber: 'S-7',
+        date: '2026-11-05',
+        items: [
+          { name: 'River Sand', quantity: 4, unit: 'loads', ratePaise: 650_000 },
+          { name: 'Cement', quantity: 50, unit: 'bags', ratePaise: 39_000 },
+        ],
+      };
+      const { body } = await as('manager').post(`/godowns/${siteId}/bills`, bill).expect(201);
+      expect(body.bills[0]).toMatchObject({ supplier: 'Sand Co', billNumber: 'S-7', file: { name: 'bill.pdf' } });
+      expect(body.items.map((i: { name: string; stock: number }) => [i.name, i.stock])).toEqual([['Cement', 50], ['River Sand', 4]]);
+      expect(body.items[1].history[0]).toMatchObject({ billId: body.bills[0].id, billNumber: 'S-7' });
+
+      expect((await as('manager').post(`/godowns/${siteId}/bills`, bill).expect(409)).body.code).toBe('DUPLICATE_BILL');
+      await as('manager').post(`/godowns/${siteId}/bills`, { ...bill, allowDuplicate: true }).expect(201);
+      await as('manager').post('/godowns/64b000000000000000000000/purchases', cement).expect(404);
+    });
+  });
+
   describe('files', () => {
     it('stores and returns the same bytes, for signed-in staff only', async () => {
       await http.post('/api/v1/files').attach('file', PNG, 'map.png').expect(401);

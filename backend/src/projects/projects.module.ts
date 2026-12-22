@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
 import { Booking, BookingSchema } from '../bookings/booking.schema.js';
 import { FilesModule } from '../files/files.module.js';
+import { StockIssue, StockIssueSchema } from '../godowns/godown.schema.js';
 import { User, UserSchema } from '../users/user.schema.js';
 import {
   DailyWork,
@@ -32,6 +33,7 @@ import { ProjectsService } from './projects.service.js';
       { name: ExpensePayment.name, schema: ExpensePaymentSchema },
       { name: Booking.name, schema: BookingSchema },
       { name: User.name, schema: UserSchema },
+      { name: StockIssue.name, schema: StockIssueSchema },
     ]),
   ],
   controllers: [ProjectsController],
