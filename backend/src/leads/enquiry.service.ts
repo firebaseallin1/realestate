@@ -11,6 +11,7 @@ import { NewEnquiryLinkDto, PublicEnquiryDto } from './dto/lead.dto.js';
 import { ENQUIRY_LINK_DAYS, EnquiryLink } from './enquiry-link.schema.js';
 import type { EnquiryLinkDocument } from './enquiry-link.schema.js';
 import { Lead } from './lead.schema.js';
+import { workOf } from './leads.service.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const siteGone = () => new AppError('NOT_FOUND', 'This site no longer exists.', HttpStatus.NOT_FOUND);
@@ -122,6 +123,7 @@ export class EnquiryService {
         siteName,
         interest: dto.interest ?? null,
         budgetPaise: dto.budgetPaise ?? null,
+        ...workOf(dto),
         notes: dto.notes ?? '',
         status: 'newLead',
         nextFollowUp: today,

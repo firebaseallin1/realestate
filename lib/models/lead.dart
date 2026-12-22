@@ -40,6 +40,30 @@ enum LeadStatus {
   bool get isClosed => this == won || this == lost;
 }
 
+/// How the person earns, to judge budget and loan eligibility.
+enum WorkType {
+  salaried('Salaried', Icons.badge_outlined),
+  selfEmployed('Self-employed', Icons.storefront_outlined),
+  business('Business Owner', Icons.business_center_outlined),
+  government('Government Job', Icons.account_balance_outlined),
+  professional('Professional (Doctor, CA…)', Icons.medical_services_outlined),
+  nri('NRI', Icons.flight_outlined),
+  retired('Retired', Icons.elderly_outlined),
+  other('Other', Icons.work_outline_rounded);
+
+  const WorkType(this.label, this.icon);
+
+  final String label;
+  final IconData icon;
+}
+
+/// How long a needsLoan value reads.
+String loanLabel(bool? needsLoan) => switch (needsLoan) {
+  true => 'Needs a home loan',
+  false => 'Own funds',
+  null => 'Not sure yet',
+};
+
 /// How the lead was contacted.
 enum FollowUpMode {
   call('Call', Icons.call_outlined),
@@ -110,6 +134,16 @@ class Lead {
   /// Plot only, or plot with a house built.
   final BookingType? interest;
   final double? budget;
+
+  /// Work and income, all optional.
+  final WorkType? workType;
+
+  /// Company or business name.
+  final String workplace;
+  final double? monthlyIncome;
+
+  /// Needs a home loan (true), own funds (false), or not known (null).
+  final bool? needsLoan;
   final String notes;
   final LeadStatus status;
   final DateTime? nextFollowUp;
@@ -137,6 +171,10 @@ class Lead {
     this.siteName = '',
     this.interest,
     this.budget,
+    this.workType,
+    this.workplace = '',
+    this.monthlyIncome,
+    this.needsLoan,
     this.notes = '',
     this.status = LeadStatus.newLead,
     this.nextFollowUp,
@@ -157,6 +195,10 @@ class Lead {
     siteName: json['siteName'] as String? ?? '',
     interest: json['interest'] == null ? null : BookingType.values.byName(json['interest'] as String),
     budget: json['budgetPaise'] == null ? null : fromPaise(json['budgetPaise'] as num),
+    workType: json['workType'] == null ? null : WorkType.values.byName(json['workType'] as String),
+    workplace: json['workplace'] as String? ?? '',
+    monthlyIncome: json['monthlyIncomePaise'] == null ? null : fromPaise(json['monthlyIncomePaise'] as num),
+    needsLoan: json['needsLoan'] as bool?,
     notes: json['notes'] as String? ?? '',
     status: LeadStatus.values.byName(json['status'] as String),
     nextFollowUp: json['nextFollowUp'] == null ? null : dayFromJson(json['nextFollowUp'] as String),
@@ -179,6 +221,10 @@ class Lead {
     'siteId': siteId,
     'interest': interest?.name,
     'budgetPaise': budget == null ? null : toPaise(budget!),
+    'workType': workType?.name,
+    'workplace': workplace,
+    'monthlyIncomePaise': monthlyIncome == null ? null : toPaise(monthlyIncome!),
+    'needsLoan': needsLoan,
     'notes': notes,
     'nextFollowUp': nextFollowUp == null ? null : dayToJson(nextFollowUp!),
   };
@@ -190,6 +236,9 @@ class Lead {
   }
 
   bool get isConverted => customerId != null;
+
+  /// e.g. "Salaried · Infosys": a starting point for the customer's occupation.
+  String get workSummary => [?workType?.label, if (workplace.isNotEmpty) workplace].join(' · ');
 
   /// This lead once it became customer [id]: Won, with nothing to follow up.
   Lead convertedTo(String id, DateTime at) => Lead(
@@ -203,6 +252,10 @@ class Lead {
     siteName: siteName,
     interest: interest,
     budget: budget,
+    workType: workType,
+    workplace: workplace,
+    monthlyIncome: monthlyIncome,
+    needsLoan: needsLoan,
     notes: notes,
     status: LeadStatus.won,
     ownerName: ownerName,
@@ -234,6 +287,10 @@ class Lead {
     siteName: details.siteName,
     interest: details.interest,
     budget: details.budget,
+    workType: details.workType,
+    workplace: details.workplace,
+    monthlyIncome: details.monthlyIncome,
+    needsLoan: details.needsLoan,
     notes: details.notes,
     status: status,
     nextFollowUp: status.isClosed ? null : details.nextFollowUp,
@@ -256,6 +313,10 @@ class Lead {
     siteName: siteName,
     interest: interest,
     budget: budget,
+    workType: workType,
+    workplace: workplace,
+    monthlyIncome: monthlyIncome,
+    needsLoan: needsLoan,
     notes: notes,
     status: followUp.status,
     nextFollowUp: followUp.status.isClosed ? null : followUp.nextDate,

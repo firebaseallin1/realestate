@@ -9,12 +9,20 @@ import type { CustomerDocument } from '../customers/customer.schema.js';
 import { Site } from '../sites/site.schema.js';
 import { UserRole } from '../users/user.schema.js';
 import type { UserDocument } from '../users/user.schema.js';
-import { AddFollowUpDto, ConvertLeadDto, SaveLeadDto } from './dto/lead.dto.js';
+import { AddFollowUpDto, ConvertLeadDto, PublicEnquiryDto, SaveLeadDto } from './dto/lead.dto.js';
 import { CLOSED_STATUSES, Lead } from './lead.schema.js';
 import type { LeadDocument } from './lead.schema.js';
 
 const notFound = () => new AppError('NOT_FOUND', 'This lead no longer exists.', HttpStatus.NOT_FOUND);
 const conflict = (code: string, message: string) => new AppError(code, message, HttpStatus.CONFLICT);
+
+/** Work and income, as stored. */
+export const workOf = (dto: SaveLeadDto | PublicEnquiryDto) => ({
+  workType: dto.workType ?? null,
+  workplace: dto.workplace ?? '',
+  monthlyIncomePaise: dto.monthlyIncomePaise ?? null,
+  needsLoan: dto.needsLoan ?? null,
+});
 
 /** The last 10 digits: "+91 98480-12345" and "9848012345" are the same person. */
 const mobileKey = (mobile: string) => mobile.replace(/\D/g, '').slice(-10);
@@ -149,6 +157,7 @@ export class LeadsService {
       siteName,
       interest: dto.interest ?? null,
       budgetPaise: dto.budgetPaise ?? null,
+      ...workOf(dto),
       notes: dto.notes ?? '',
       nextFollowUp: dto.nextFollowUp ?? null,
     };
@@ -177,6 +186,10 @@ export class LeadsService {
       siteName: lead.siteName,
       interest: lead.interest,
       budgetPaise: lead.budgetPaise,
+      workType: lead.workType ?? null,
+      workplace: lead.workplace ?? '',
+      monthlyIncomePaise: lead.monthlyIncomePaise ?? null,
+      needsLoan: lead.needsLoan ?? null,
       notes: lead.notes,
       status: lead.status,
       nextFollowUp: lead.nextFollowUp,

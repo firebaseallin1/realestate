@@ -105,11 +105,14 @@ reference, createdBy`
 **files**: `storageKey, name, contentType, size, uploadedBy, sha256`
 
 **leads**: `name, mobile, mobileKey (last 10 digits), email, area, source, siteId?, siteName,
-interest?, budgetPaise?, notes, status, nextFollowUp?, ownerId, ownerName, followUps [{date, mode,
+interest?, budgetPaise?, workType?, workplace, monthlyIncomePaise?, needsLoan?, notes, status, nextFollowUp?,
+ownerId, ownerName, followUps [{date, mode,
 note, status, nextDate?, byId, byName, addedAt}]`
 One lead per mobile number (`DUPLICATE_LEAD`). A follow-up sets the lead's status and next date;
 Won and Lost clear the next date. Sales Executives see their own leads; Admins see all.
 `customerId?, convertedAt?` are set when the lead is converted. Source `qrCode` marks a lead sent by the visitor.
+Work and income are optional: `workType` (salaried, selfEmployed, business, government, professional, nri, retired,
+other), `workplace` (company or business), `monthlyIncomePaise`, and `needsLoan` (true, false or null for not known).
 
 **enquiryLinks**: `token (random, unique), ownerId, ownerName, siteId?, siteName, expiresAt, stoppedAt?, received`
 The address behind a Sales Executive's (or Admin's) enquiry QR code: `<web app>#/enquiry?t=<token>`. It works

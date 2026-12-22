@@ -11,6 +11,8 @@ import '../../models/enquiry.dart';
 import '../../widgets/app_button.dart';
 import '../../widgets/app_dropdown.dart';
 import '../../widgets/app_text_field.dart';
+import '../../models/lead.dart';
+import '../leads/widgets/work_income_fields.dart';
 
 /// EnquiryScreen is the page a visitor's phone opens on scanning an
 /// enquiry QR code. No sign-in: they fill in their details and send them,
@@ -34,6 +36,10 @@ class _EnquiryScreenState extends State<EnquiryScreen> {
   final _area = TextEditingController();
   final _budget = TextEditingController();
   final _notes = TextEditingController();
+  final _workplace = TextEditingController();
+  final _income = TextEditingController();
+  WorkType? _workType;
+  bool? _needsLoan;
 
   EnquiryFormInfo? _info;
   String? _problem;
@@ -54,7 +60,7 @@ class _EnquiryScreenState extends State<EnquiryScreen> {
 
   @override
   void dispose() {
-    for (final c in [_name, _mobile, _email, _area, _budget, _notes]) {
+    for (final c in [_name, _mobile, _email, _area, _budget, _notes, _workplace, _income]) {
       c.dispose();
     }
     super.dispose();
@@ -84,15 +90,18 @@ class _EnquiryScreenState extends State<EnquiryScreen> {
           siteId: _siteId.isEmpty ? null : _siteId,
           interest: _interest,
           budget: MoneyText.parse(_budget.text),
+          workType: _workType,
+          workplace: _workplace.text.trim(),
+          monthlyIncome: MoneyText.parse(_income.text),
+          needsLoan: _needsLoan,
           notes: _notes.text.trim(),
         ),
       );
       if (mounted) setState(() => _sentTo = contact);
     } on ApiException catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(behavior: SnackBarBehavior.floating, content: Text(error.message)),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(behavior: SnackBarBehavior.floating, content: Text(error.message)));
     } finally {
       if (mounted) setState(() => _sending = false);
     }
@@ -138,7 +147,12 @@ class _EnquiryScreenState extends State<EnquiryScreen> {
     final problem = _problem;
     if (problem != null) {
       return [
-        _Message(key: const ValueKey('enquiry-problem'), icon: Icons.link_off_rounded, color: AppColors.error, text: problem),
+        _Message(
+          key: const ValueKey('enquiry-problem'),
+          icon: Icons.link_off_rounded,
+          color: AppColors.error,
+          text: problem,
+        ),
         if (problem == ApiException.unreachable.message) ...[
           const SizedBox(height: 14),
           AppButton.outline(text: 'Try Again', onPressed: _load),
@@ -278,6 +292,16 @@ class _EnquiryScreenState extends State<EnquiryScreen> {
               keyboardType: TextInputType.number,
               prefixIcon: const Icon(Icons.currency_rupee_rounded),
               validator: (v) => (v?.trim() ?? '').isEmpty || MoneyText.parse(v) != null ? null : 'Enter an amount.',
+            ),
+            WorkIncomeFields(
+              keyPrefix: 'enquiry',
+              visitor: true,
+              workType: _workType,
+              onWorkTypeChanged: (type) => setState(() => _workType = type),
+              workplace: _workplace,
+              income: _income,
+              needsLoan: _needsLoan,
+              onNeedsLoanChanged: (value) => setState(() => _needsLoan = value),
             ),
             AppTextField(
               key: const ValueKey('enquiry-notes'),

@@ -359,6 +359,29 @@ void main() {
     expect(await leads.enquiryLink(), isNull);
   });
 
+  test('a lead keeps its work and income through edits and follow-ups', () {
+    final lead = Lead.fromJson({
+      'id': 'l9',
+      'name': 'Ravi',
+      'mobile': '9848022222',
+      'source': 'qrCode',
+      'status': 'newLead',
+      'createdAt': DateTime.now().toIso8601String(),
+      'workType': 'business',
+      'workplace': 'Teja Textiles',
+      'monthlyIncomePaise': 20000000,
+      'needsLoan': false,
+    });
+    expect(lead.source, LeadSource.qrCode);
+    expect(lead.workSummary, 'Business Owner · Teja Textiles');
+    expect(lead.monthlyIncome, 200000);
+    expect(lead.toJson(), containsPair('needsLoan', false));
+    final followed = lead.withFollowUp(FollowUp(id: 'f', date: _today(), mode: FollowUpMode.call, note: 'x', status: LeadStatus.contacted));
+    expect([followed.workType, followed.workplace, followed.monthlyIncome, followed.needsLoan], [WorkType.business, 'Teja Textiles', 200000, false]);
+    expect(lead.convertedTo('c1', DateTime.now()).workplace, 'Teja Textiles');
+    expect(loanLabel(null), 'Not sure yet');
+  });
+
   group('Enquiry form', () {
     test('a QR link opens only the enquiry form', () {
       expect(EnquiryLink.urlFor('abc', root: 'https://x.github.io/realestate/'), 'https://x.github.io/realestate/#/enquiry?t=abc');
@@ -400,6 +423,16 @@ void main() {
       await tester.ensureVisible(find.byKey(const ValueKey('enquiry-interest-withConstruction')));
       await tester.tap(find.byKey(const ValueKey('enquiry-interest-withConstruction')));
       await tester.enterText(find.byKey(const ValueKey('enquiry-budget')), '40,00,000');
+      await tester.ensureVisible(find.byKey(const ValueKey('enquiry-work-type')));
+      await tester.tap(find.byKey(const ValueKey('enquiry-work-type')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Salaried').last);
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const ValueKey('enquiry-workplace')), 'Infosys');
+      await tester.enterText(find.byKey(const ValueKey('enquiry-income')), '1,20,000');
+      await tester.ensureVisible(find.byKey(const ValueKey('enquiry-loan-true')));
+      await tester.tap(find.byKey(const ValueKey('enquiry-loan-true')));
+      await tester.pumpAndSettle();
       await tester.enterText(find.byKey(const ValueKey('enquiry-notes')), 'Call after 6pm');
       await tester.ensureVisible(find.byKey(const ValueKey('enquiry-submit')));
       await tester.tap(find.byKey(const ValueKey('enquiry-submit')));
@@ -414,6 +447,10 @@ void main() {
         'siteId': 's1',
         'interest': 'withConstruction',
         'budgetPaise': 400000000,
+        'workType': 'salaried',
+        'workplace': 'Infosys',
+        'monthlyIncomePaise': 12000000,
+        'needsLoan': true,
         'notes': 'Call after 6pm',
       });
       expect(find.byKey(const ValueKey('enquiry-thanks')), findsOneWidget);

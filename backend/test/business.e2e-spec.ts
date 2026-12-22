@@ -1217,6 +1217,14 @@ describe('Sites, bookings and construction', () => {
       const { body } = await as('admin').patch(`/leads/${created.id}`, { ...lead, name: 'Suresh B', siteId: null, budgetPaise: null }).expect(200);
       expect(body).toMatchObject({ name: 'Suresh B', budgetPaise: null, status: 'contacted' });
       expect(body.followUps).toHaveLength(1);
+      expect(body).toMatchObject({ workType: null, workplace: '', monthlyIncomePaise: null, needsLoan: null });
+
+      // Work and income, to judge budget and loan.
+      const work = { workType: 'salaried', workplace: 'Infosys', monthlyIncomePaise: 1_20_000_00, needsLoan: true };
+      const withWork = (await as('sales').patch(`/leads/${created.id}`, { ...lead, ...work }).expect(200)).body;
+      expect(withWork).toMatchObject(work);
+      await as('sales').patch(`/leads/${created.id}`, { ...lead, workType: 'astronaut' }).expect(400);
+      await as('sales').patch(`/leads/${created.id}`, { ...lead, needsLoan: 'yes' }).expect(400);
     });
 
     it('an enquiry QR code turns a visitor\'s details into a lead for its owner, for 7 days', async () => {
@@ -1245,13 +1253,13 @@ describe('Sites, bookings and construction', () => {
 
       // No sign-in needed to send; details are checked.
       await send(board.token, { name: 'Ravi', mobile: '12' }).expect(400);
-      const visitor = { name: 'Ravi Teja', mobile: '98480 22222', area: 'MVP Colony', interest: 'withConstruction', budgetPaise: 40_00_000_00, notes: 'Call after 6pm', siteId: other.id };
+      const visitor = { name: 'Ravi Teja', mobile: '98480 22222', area: 'MVP Colony', workType: 'business', workplace: 'Teja Textiles', monthlyIncomePaise: 2_00_000_00, needsLoan: false, interest: 'withConstruction', budgetPaise: 40_00_000_00, notes: 'Call after 6pm', siteId: other.id };
       expect((await send(board.token, visitor).expect(200)).body).toEqual({ received: true, contactName: 'sales name' });
 
       const leads = (await as('sales').get('/leads').expect(200)).body.items;
       expect(leads).toHaveLength(1);
       // The board's site wins over the one picked.
-      expect(leads[0]).toMatchObject({ name: 'Ravi Teja', source: 'qrCode', status: 'newLead', siteName: 'Green Meadows', interest: 'withConstruction', budgetPaise: 40_00_000_00, notes: 'Call after 6pm', ownerName: 'sales name' });
+      expect(leads[0]).toMatchObject({ name: 'Ravi Teja', source: 'qrCode', status: 'newLead', siteName: 'Green Meadows', interest: 'withConstruction', budgetPaise: 40_00_000_00, notes: 'Call after 6pm', ownerName: 'sales name', workType: 'business', workplace: 'Teja Textiles', needsLoan: false });
       expect(leads[0].nextFollowUp).not.toBeNull();
       expect((await as('sales2').get('/leads').expect(200)).body.items).toHaveLength(0);
 

@@ -27,7 +27,7 @@ class _ConvertLeadFormState extends State<ConvertLeadForm> {
   final _alternate = TextEditingController();
   late final _email = TextEditingController(text: widget.lead.email);
   late final _address = TextEditingController(text: widget.lead.area);
-  final _occupation = TextEditingController();
+  late final _occupation = TextEditingController(text: widget.lead.workSummary);
   late final _notes = TextEditingController(text: widget.lead.notes);
 
   @override

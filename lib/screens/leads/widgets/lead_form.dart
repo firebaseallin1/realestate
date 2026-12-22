@@ -9,6 +9,7 @@ import '../../../models/site.dart';
 import '../../../widgets/app_dropdown.dart';
 import '../../../widgets/app_form_shell.dart';
 import '../../../widgets/app_text_field.dart';
+import 'work_income_fields.dart';
 
 /// LeadForm adds a lead with their basic details, or edits one ([lead]).
 /// A new lead can have its first follow-up date set right away.
@@ -41,6 +42,12 @@ class _LeadFormState extends State<LeadForm> {
   late final _area = TextEditingController(text: _editing?.area);
   late final _budget = TextEditingController(text: _editing?.budget == null ? '' : MoneyText.plain(_editing!.budget!));
   late final _notes = TextEditingController(text: _editing?.notes);
+  late final _workplace = TextEditingController(text: _editing?.workplace);
+  late final _income = TextEditingController(
+    text: _editing?.monthlyIncome == null ? '' : MoneyText.plain(_editing!.monthlyIncome!),
+  );
+  late WorkType? _workType = _editing?.workType;
+  late bool? _needsLoan = _editing?.needsLoan;
   late LeadSource? _source = _editing?.source;
 
   /// '' while no site is chosen.
@@ -58,7 +65,7 @@ class _LeadFormState extends State<LeadForm> {
 
   @override
   void dispose() {
-    for (final c in [_name, _mobile, _email, _area, _budget, _notes]) {
+    for (final c in [_name, _mobile, _email, _area, _budget, _notes, _workplace, _income]) {
       c.dispose();
     }
     super.dispose();
@@ -79,6 +86,10 @@ class _LeadFormState extends State<LeadForm> {
         siteName: site?.name ?? '',
         interest: _interest,
         budget: MoneyText.parse(_budget.text),
+        workType: _workType,
+        workplace: _workplace.text.trim(),
+        monthlyIncome: MoneyText.parse(_income.text),
+        needsLoan: _needsLoan,
         notes: _notes.text.trim(),
         status: _editing?.status ?? LeadStatus.newLead,
         nextFollowUp: _schedule && !_closed ? _nextFollowUp : null,
@@ -190,6 +201,15 @@ class _LeadFormState extends State<LeadForm> {
           keyboardType: TextInputType.number,
           prefixIcon: const Icon(Icons.currency_rupee_rounded),
           validator: (v) => (v?.trim() ?? '').isEmpty || MoneyText.parse(v) != null ? null : 'Enter an amount.',
+        ),
+        WorkIncomeFields(
+          keyPrefix: 'lead',
+          workType: _workType,
+          onWorkTypeChanged: (type) => setState(() => _workType = type),
+          workplace: _workplace,
+          income: _income,
+          needsLoan: _needsLoan,
+          onNeedsLoanChanged: (value) => setState(() => _needsLoan = value),
         ),
         AppTextField(
           key: const ValueKey('lead-notes'),

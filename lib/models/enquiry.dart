@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 
 import '../core/api/json.dart';
 import 'booking.dart';
+import 'lead.dart';
 
 /// The address behind a Sales Executive's enquiry QR code. Visitors who
 /// scan it fill in their own details, which arrive as a new lead.
@@ -97,6 +98,10 @@ class EnquiryDetails {
   final String? siteId;
   final BookingType? interest;
   final double? budget;
+  final WorkType? workType;
+  final String workplace;
+  final double? monthlyIncome;
+  final bool? needsLoan;
   final String notes;
 
   const EnquiryDetails({
@@ -107,6 +112,10 @@ class EnquiryDetails {
     this.siteId,
     this.interest,
     this.budget,
+    this.workType,
+    this.workplace = '',
+    this.monthlyIncome,
+    this.needsLoan,
     this.notes = '',
   });
 
@@ -118,6 +127,10 @@ class EnquiryDetails {
     'siteId': siteId,
     'interest': interest?.name,
     'budgetPaise': budget == null ? null : toPaise(budget!),
+    'workType': workType?.name,
+    'workplace': workplace,
+    'monthlyIncomePaise': monthlyIncome == null ? null : toPaise(monthlyIncome!),
+    'needsLoan': needsLoan,
     'notes': notes,
   };
 }

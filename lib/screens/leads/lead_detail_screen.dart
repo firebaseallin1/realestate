@@ -357,6 +357,13 @@ class _DetailsPanel extends StatelessWidget {
           _Row(Icons.domain_outlined, 'Interested in', lead.siteName.isEmpty ? 'Not decided yet' : lead.siteName),
           _Row(Icons.home_work_outlined, 'Looking for', lead.interest?.description ?? 'Not sure yet'),
           _Row(Icons.currency_rupee_rounded, 'Budget', lead.budget == null ? '' : MoneyText.full(lead.budget!)),
+          _Row(Icons.work_outline_rounded, 'Work', lead.workSummary),
+          _Row(
+            Icons.account_balance_wallet_outlined,
+            'Monthly income',
+            lead.monthlyIncome == null ? '' : MoneyText.full(lead.monthlyIncome!),
+          ),
+          _Row(Icons.account_balance_outlined, 'Home loan', lead.needsLoan == null ? '' : loanLabel(lead.needsLoan)),
           _Row(Icons.sticky_note_2_outlined, 'Notes', lead.notes),
         ],
       ),

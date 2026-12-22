@@ -1,5 +1,6 @@
 import { Transform } from 'class-transformer';
 import {
+  IsBoolean,
   IsEmail,
   IsIn,
   IsInt,
@@ -13,7 +14,7 @@ import {
   ValidateIf,
 } from 'class-validator';
 import { IsDay, trim } from '../../common/validators.js';
-import { FOLLOW_UP_MODES, INTEREST_TYPES, LEAD_SOURCES, LEAD_STATUSES } from '../lead.schema.js';
+import { FOLLOW_UP_MODES, INTEREST_TYPES, LEAD_SOURCES, LEAD_STATUSES, WORK_TYPES } from '../lead.schema.js';
 
 /** A lead's basic details, for adding or editing one. */
 export class SaveLeadDto {
@@ -59,6 +60,28 @@ export class SaveLeadDto {
   @IsInt()
   @Min(0)
   budgetPaise?: number | null;
+
+  @IsOptional()
+  @ValidateIf((dto: SaveLeadDto) => dto.workType !== null)
+  @IsIn(WORK_TYPES)
+  workType?: string | null;
+
+  @IsOptional()
+  @Transform(trim)
+  @IsString()
+  @MaxLength(150)
+  workplace?: string;
+
+  @IsOptional()
+  @ValidateIf((dto: SaveLeadDto) => dto.monthlyIncomePaise !== null)
+  @IsInt()
+  @Min(0)
+  monthlyIncomePaise?: number | null;
+
+  @IsOptional()
+  @ValidateIf((dto: SaveLeadDto) => dto.needsLoan !== null)
+  @IsBoolean()
+  needsLoan?: boolean | null;
 
   @IsOptional()
   @Transform(trim)
@@ -189,6 +212,28 @@ export class PublicEnquiryDto {
   @IsInt()
   @Min(0)
   budgetPaise?: number | null;
+
+  @IsOptional()
+  @ValidateIf((dto: PublicEnquiryDto) => dto.workType !== null)
+  @IsIn(WORK_TYPES)
+  workType?: string | null;
+
+  @IsOptional()
+  @Transform(trim)
+  @IsString()
+  @MaxLength(150)
+  workplace?: string;
+
+  @IsOptional()
+  @ValidateIf((dto: PublicEnquiryDto) => dto.monthlyIncomePaise !== null)
+  @IsInt()
+  @Min(0)
+  monthlyIncomePaise?: number | null;
+
+  @IsOptional()
+  @ValidateIf((dto: PublicEnquiryDto) => dto.needsLoan !== null)
+  @IsBoolean()
+  needsLoan?: boolean | null;
 
   @IsOptional()
   @Transform(trim)

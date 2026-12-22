@@ -6,6 +6,8 @@ import { BOOKING_TYPES } from '../bookings/booking.schema.js';
 // Same names as the app's enums.
 export const LEAD_SOURCES = ['walkIn', 'phoneCall', 'website', 'referral', 'socialMedia', 'advertisement', 'qrCode', 'other'];
 export const LEAD_STATUSES = ['newLead', 'contacted', 'interested', 'siteVisit', 'negotiation', 'won', 'lost'];
+/** How the person earns, to judge budget and loan eligibility. */
+export const WORK_TYPES = ['salaried', 'selfEmployed', 'business', 'government', 'professional', 'nri', 'retired', 'other'];
 export const FOLLOW_UP_MODES = ['call', 'whatsApp', 'siteVisit', 'meeting', 'email'];
 
 /** Won and lost leads need no more follow-ups. */
@@ -77,6 +79,20 @@ export class Lead {
 
   @Prop({ type: Number, default: null })
   budgetPaise: number | null;
+
+  @Prop({ type: String, default: null, enum: [...WORK_TYPES, null] })
+  workType: string | null;
+
+  /** Company or business name. */
+  @Prop({ type: String, default: '' })
+  workplace: string;
+
+  @Prop({ type: Number, default: null })
+  monthlyIncomePaise: number | null;
+
+  /** Needs a home loan (true), own funds (false), or not known. */
+  @Prop({ type: Boolean, default: null })
+  needsLoan: boolean | null;
 
   @Prop({ type: String, default: '' })
   notes: string;
