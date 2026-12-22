@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
+import '../../../core/api/api_client.dart';
 import '../../../core/controllers/lead_controller.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_typography.dart';
@@ -55,9 +56,10 @@ class _EnquiryQrPanelState extends State<EnquiryQrPanel> {
         _loading = false;
       });
     } catch (error) {
+      debugPrint('Could not load the enquiry QR code: $error');
       if (!mounted) return;
       setState(() {
-        _problem = 'Could not load your QR code. Please try again.';
+        _problem = error is ApiException ? error.message : 'Could not load your QR code. Please try again.';
         _loading = false;
       });
     }
